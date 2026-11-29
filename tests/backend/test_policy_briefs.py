@@ -224,6 +224,58 @@ def test_redirect_checked_before_following_and_large_responses_rejected():
         policy_text.download("https://www.fsc.go.kr/no010101/1", SOURCES[2], getter=lambda *a, **k: Large())
 
 
+def test_cookie_check_redirect_is_answered_with_the_cookie():
+    # MOLIT's load balancer: 307 to the same URL plus a cookie, until the cookie comes back.
+    url = "https://www.molit.go.kr/USR/NEWS/m_71/dtl.jsp?id=95092650"
+    class Response:
+        def __init__(self, sent):
+            self.status_code = 200 if sent.get("TMOSHCooKie") == "ticket" else 307
+            self.headers = {"Location": url}
+            self.cookies = requests.cookies.cookiejar_from_dict({"TMOSHCooKie": "ticket"})
+        def __enter__(self): return self
+        def __exit__(self, *args): pass
+        def raise_for_status(self): pass
+        def iter_content(self, size): yield b"<html>release</html>"
+    sent = []
+    def getter(target, **kwargs):
+        sent.append(dict(kwargs["cookies"]))
+        return Response(kwargs["cookies"])
+    assert policy_text.download(url, SOURCES[0], getter=getter) == (b"<html>release</html>", url)
+    assert sent == [{}, {"TMOSHCooKie": "ticket"}]
+    # A server that keeps redirecting whatever is sent still ends after a few requests.
+    class Loop(Response):
+        def __init__(self, sent):
+            super().__init__(sent)
+            self.status_code = 307
+    with pytest.raises(ValueError, match="redirects"):
+        policy_text.download(url, SOURCES[0], getter=lambda target, **kwargs: Loop(kwargs["cookies"]))
+
+
+def test_release_pdf_is_read_before_attachments(monkeypatch):
+    # Link order of the 2026-11-26 MOLIT release: attachments first (the first one
+    # an infographic image without text), the release itself last.
+    page = ('<html><div class="bd_view_cont"></div>'
+            '<a href="/portal/common/download/DownloadMltm2.jsp?FilePath=/upload/2.pdf">(별첨2)_정례브리핑_인포그래픽.pdf</a>'
+            '<a href="/portal/common/download/DownloadMltm2.jsp?FilePath=/upload/1.pdf">(별첨1)_제1차관_브리핑문.pdf</a>'
+            '<a href="/LCMS/DWN.jsp?fold=koreaNews/mobile/file&fileName=release.pdf">261126(보도자료)_공공주택_입주자_모집.pdf</a></html>').encode()
+    calls = []
+    def download(url, source, *, pdf=False):
+        calls.append((url, pdf))
+        return (url.encode(), url) if pdf else (page, url)
+    monkeypatch.setattr(policy_text, "download", download)
+    monkeypatch.setattr(policy_text, "pdf_text", lambda body: BODY if b"release.pdf" in body else "")
+    doc = {"source_id": "molit", "source_url": "https://www.molit.go.kr/USR/NEWS/m_71/dtl.jsp?id=95092650"}
+    result = policy_text.fetch_document(doc)
+    assert result["kind"] == "official_pdf" and result["url"].endswith("fileName=release.pdf")
+    assert [pdf for _, pdf in calls] == [False, True]
+    # No PDF has text: the next candidate is tried, but never more than two PDFs.
+    calls.clear()
+    monkeypatch.setattr(policy_text, "pdf_text", lambda body: "")
+    with pytest.raises(ValueError, match="unavailable"):
+        policy_text.fetch_document(doc)
+    assert [pdf for _, pdf in calls] == [False, True, True]
+
+
 def test_pdf_attachment_reader_uses_official_text(monkeypatch):
     from io import BytesIO
     from pypdf import PdfWriter

@@ -21,6 +21,10 @@ MAX_TEXT_CHARS = 60_000
 USER_AGENT = "KHMI-PolicyBriefs/1.0 (bounded official press-release reader)"
 # JavaScript document viewers render the release client-side; their HTML has no text.
 VIEWER_FRAME = re.compile(r"/viewer\.do\b|docviewer|synap", re.I)
+# MOLIT lists attachments before the release PDF, e.g. "(별첨2) …인포그래픽.pdf",
+# an image with no text. Reading the first PDF link summarized the wrong file or failed.
+ATTACHMENT_NAME = re.compile(r"별첨|붙임|인포그래픽|카드뉴스|포스터")
+MAX_PDF_TRIES = 2
 SELECTORS = {
     "fsc": (".board-view-wrap .cont",),
     "mois": ("#desc_pc", ".table_detail_area .desc"),
@@ -41,11 +45,18 @@ def download(url, source, *, pdf=False, getter=None):
     """Validate every redirect before sending another request."""
     getter = getter or requests.get
     deadline = time.monotonic() + 20
-    for _ in range(3):
+    # MOLIT's load balancer answers a first request with a 307 to the same URL
+    # plus a cookie, and repeats that until the cookie comes back (seen 2026-11-29:
+    # every release ended in "Too many document redirects"). Cookies live for this
+    # one download and go only to the agency host checked before each request.
+    # One more hop than before, because that check now uses one.
+    cookies = {}
+    for _ in range(4):
         official_url(url, source)
         with getter(url, timeout=(3, 8), stream=True, allow_redirects=False,
-                    headers={"User-Agent": USER_AGENT}) as response:
+                    headers={"User-Agent": USER_AGENT}, cookies=cookies) as response:
             if response.status_code in (301, 302, 303, 307, 308):
+                cookies.update({cookie.name: cookie.value for cookie in getattr(response, "cookies", ())})
                 url = urljoin(url, response.headers.get("Location", ""))
                 continue
             response.raise_for_status()
@@ -127,17 +138,22 @@ def fetch_document(document):
         if len(text) >= 100:
             return {"text": text, "url": target, "kind": "official_html"}
         break
+    candidates = []
     for link in soup.select("a[href]"):
-        if ".pdf" not in (link.get_text(" ", strip=True) + link["href"]).lower():
+        name = link.get_text(" ", strip=True)
+        if ".pdf" not in (name + link["href"]).lower():
             continue
         target = urljoin(url, link["href"])
         try:
             official_url(target, source)
         except ValueError:
             continue
+        candidates.append((0 if "보도자료" in name else 2 if ATTACHMENT_NAME.search(name) else 1, target))
+    # The release's own PDF first, attachments last, page order otherwise (stable
+    # sort). A PDF without text (an image) moves on to the next candidate.
+    for _, target in sorted(candidates, key=lambda candidate: candidate[0])[:MAX_PDF_TRIES]:
         attachment, target = download(target, source, pdf=True)
         text = pdf_text(attachment)
         if len(text) >= 100:
             return {"text": text, "url": target, "kind": "official_pdf"}
-        raise ValueError("PDF has no readable text")
     raise ValueError("Official article text unavailable")

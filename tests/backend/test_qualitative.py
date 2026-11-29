@@ -46,6 +46,28 @@ def test_rejects_nonofficial_links_and_xml_entities():
         collector.parse_rss(b'<!DOCTYPE rss [<!ENTITY bad "expand">]><rss><channel><item><title>&bad;</title></item></channel></rss>', SOURCES[0])
 
 
+def test_feed_with_inline_images_is_read_and_oversize_is_named(monkeypatch):
+    # MOIS sends whole release bodies with base64 images in its RSS: 3.2 MB on
+    # 2026-11-29, which the former 3 MB limit turned into a generic source error.
+    class Response:
+        def __init__(self, body): self.body = body
+        def __enter__(self): return self
+        def __exit__(self, *args): pass
+        def raise_for_status(self): pass
+        def iter_content(self, size):
+            for start in range(0, len(self.body), size):
+                yield self.body[start:start + size]
+    image = '<img src="data:image/png;base64,' + "A" * 3_200_000 + '">'
+    feed = rss(description="주택 공급 설명" + image,
+               link="https://www.mois.go.kr/frt/bbs/type010/commonSelectBoardArticle.do?bbsId=BBSMSTR_000000000008&amp;nttId=1")
+    monkeypatch.setattr(collector.requests, "get", lambda *args, **kwargs: Response(feed))
+    assert collector.fetch_source(SOURCES[1])[0]["summary"] == "주택 공급 설명"
+    monkeypatch.setattr(collector, "MAX_RESPONSE_BYTES", 1_000_000)
+    with pytest.raises(collector.ResponseTooLarge) as caught:
+        collector.fetch_source(SOURCES[1])
+    assert "크기 한도" in collector.public_error(caught.value)
+
+
 def test_dedup_revisions_and_failure_retains_success(local_database, monkeypatch):
     from app.services import policy_briefs
     monkeypatch.setattr(policy_briefs, "fetch_document", lambda doc: {
