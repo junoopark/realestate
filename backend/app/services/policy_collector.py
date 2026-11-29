@@ -18,8 +18,17 @@ from app.db.session import get_engine
 from app.services.content_store import digest, utc_now
 from app.services.policy_sources import SOURCES
 
-MAX_RESPONSE_BYTES = 3_000_000
+# MOIS puts whole release bodies, inline base64 images included, in its RSS feed:
+# 3.2 MB for 34 items on 2026-11-29 (one item alone was 1 MB). The former 3 MB
+# limit rejected the feed, so the source stayed in error until that item aged out.
+MAX_RESPONSE_BYTES = 10_000_000
 REFRESH_LOCK = threading.Lock()
+
+
+class ResponseTooLarge(ValueError):
+    pass
+
+
 KEYWORD_GROUPS = {
     "금융·대출": ("주택담보", "주담대", "가계대출", "가계부채", "스트레스 DSR", "DSR", "LTV", "DTI", "부동산 PF", "부동산PF", "프로젝트파이낸싱"),
     "세제": ("취득세", "재산세", "종합부동산세", "양도소득세", "지방세"),
@@ -135,7 +144,7 @@ def fetch_source(source):
         for chunk in response.iter_content(65536):
             size += len(chunk)
             if size > MAX_RESPONSE_BYTES:
-                raise ValueError("Response exceeded size limit")
+                raise ResponseTooLarge("Response exceeded size limit")
             chunks.append(chunk)
         body = b"".join(chunks)
     return parse_rss(body, source) if source["collection_method"] == "RSS" else parse_fsc_html(body, source)
@@ -148,6 +157,9 @@ def public_error(exc):
         return f"원문 서버 HTTP {exc.response.status_code}. 이전 수집 자료를 유지합니다."
     if isinstance(exc, requests.RequestException):
         return "원문 서버 연결 실패. 이전 수집 자료를 유지합니다."
+    if isinstance(exc, ResponseTooLarge):
+        # Named separately: under the generic message this went unnoticed for weeks.
+        return "원문 목록이 수집 크기 한도를 넘었습니다. 이전 수집 자료를 유지합니다."
     return "원문 구조 변경 또는 저장 오류. 이전 수집 자료를 유지합니다."
 
 
