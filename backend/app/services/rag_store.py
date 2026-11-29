@@ -37,15 +37,27 @@ CREATE TABLE IF NOT EXISTS rag_chunks (
     embedding {embedding} NOT NULL,
     updated_at TEXT NOT NULL
 )"""
-_modes: dict[int, tuple[str, str | None]] = {}       # 엔진별 (검색 방식, vector 타입 이름)
+_modes: dict[int, tuple[str, str | None]] = {}       # 엔진별 (검색 방식, pgvector 가 설치된 스키마)
 _loaded: dict[tuple, tuple[list[dict], np.ndarray]] = {}  # python 방식: (엔진, 모델, 판) → 청크와 정규화한 행렬
 
 
-def _vector_type(connection) -> str | None:
-    """pgvector 의 vector 타입 이름(스키마 포함). Supabase 는 extensions 스키마에 설치하므로 스키마를 조회해 붙인다."""
-    schema = connection.execute(text(
+def _vector_schema(connection) -> str | None:
+    """pgvector 가 설치된 스키마. Supabase 는 extensions 스키마에 설치한다. 없으면 None."""
+    return connection.execute(text(
         "SELECT n.nspname FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace WHERE t.typname = 'vector'")).scalar()
-    return f'"{schema}".vector' if schema else None
+
+
+def _vector_type(schema: str) -> str:
+    return f'"{schema}".vector'
+
+
+def _distance(schema: str) -> str:
+    """임베딩 열과 질문 벡터의 코사인 거리. 타입과 연산자에 스키마를 붙인다.
+
+    스키마 없이 `embedding <=> …` 라고 쓰면, 확장이 extensions 스키마에 있고 접속의 search_path 에 그 스키마가 없을 때
+    'operator does not exist' 오류가 난다 (2026-11-29, 로컬 PostgreSQL 에 Supabase 와 같은 구성을 만들어 확인).
+    """
+    return f'embedding OPERATOR("{schema}".<=>) CAST(:query AS {_vector_type(schema)})'
 
 
 def ensure_schema() -> str:
@@ -57,17 +69,17 @@ def ensure_schema() -> str:
             connection.execute(text(DDL.format(embedding="TEXT")))
         return mode()
     with engine.connect() as connection:
-        vector = _vector_type(connection)
-    if vector is None:
+        schema = _vector_schema(connection)
+    if schema is None:
         try:
             with engine.begin() as connection:
                 connection.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
-                vector = _vector_type(connection)
+                schema = _vector_schema(connection)
         except Exception:
-            # 확장을 만들 권한이 없는 DB: 글자로 저장하고 파이썬으로 계산한다. 기능은 같고 SQL 검색만 쓰지 못한다.
+            # 확장이 없거나 만들 권한이 없는 DB: 글자로 저장하고 파이썬으로 계산한다. 기능은 같고 SQL 검색만 쓰지 못한다.
             logger.warning("pgvector 확장을 켤 수 없어 임베딩을 글자로 저장합니다.")
     with engine.begin() as connection:
-        connection.execute(text(DDL.format(embedding=f"{vector}({EMBED_DIM})" if vector else "TEXT")))
+        connection.execute(text(DDL.format(embedding=f"{_vector_type(schema)}({EMBED_DIM})" if schema else "TEXT")))
         # 화면은 FastAPI 만 거친다. Supabase 의 익명 REST 로는 이 테이블을 읽지 못하게 한다(다른 테이블과 같은 규칙).
         connection.execute(text("ALTER TABLE rag_chunks ENABLE ROW LEVEL SECURITY"))
     return mode()
@@ -81,7 +93,7 @@ def _mode() -> tuple[str, str | None]:
         with engine.connect() as connection:
             stored = connection.execute(text(
                 "SELECT udt_name FROM information_schema.columns WHERE table_name = 'rag_chunks' AND column_name = 'embedding'")).scalar()
-            _modes[id(engine)] = ("pgvector", _vector_type(connection)) if stored == "vector" else ("python", None)
+            _modes[id(engine)] = ("pgvector", _vector_schema(connection)) if stored == "vector" else ("python", None)
     return _modes[id(engine)]
 
 
@@ -104,8 +116,8 @@ def existing() -> dict[str, tuple[str, str]]:
 def upsert(chunks: list[dict], vectors: list[list[float]], model: str) -> None:
     if not chunks:
         return
-    kind, vector = _mode()
-    value = f"CAST(:embedding AS {vector})" if kind == "pgvector" else ":embedding"
+    kind, schema = _mode()
+    value = f"CAST(:embedding AS {_vector_type(schema)})" if kind == "pgvector" else ":embedding"
     columns = FIELDS + ("content_hash", "embedding_model")
     statement = text(
         f"INSERT INTO rag_chunks ({', '.join(columns)}, embedding, updated_at) "
@@ -161,11 +173,12 @@ def _matrix(model: str) -> tuple[list[dict], np.ndarray]:
 
 def search(query: list[float], top_k: int, model: str) -> list[dict]:
     """질문 벡터와 가까운 청크를 유사도(1 = 같은 방향)가 높은 순으로 돌려준다."""
-    kind, vector = _mode()
+    kind, schema = _mode()
     if kind == "pgvector":
+        distance = _distance(schema)   # embedding <=> 질문 벡터 (코사인 거리 = 1 - 유사도)
         statement = text(
-            f"SELECT {', '.join(FIELDS)}, 1 - (embedding <=> CAST(:query AS {vector})) AS score FROM rag_chunks "
-            f"WHERE embedding_model = :model ORDER BY embedding <=> CAST(:query AS {vector}) LIMIT :top_k")
+            f"SELECT {', '.join(FIELDS)}, 1 - ({distance}) AS score FROM rag_chunks "
+            f"WHERE embedding_model = :model ORDER BY {distance} LIMIT :top_k")
         with get_engine().connect() as connection:
             rows = connection.execute(statement, {"query": _literal(query), "model": model, "top_k": top_k}).mappings().all()
         return [{**{name: row[name] for name in FIELDS}, "score": float(row["score"])} for row in rows]
@@ -185,12 +198,13 @@ def containing(query: list[float], terms: list[str], model: str, limit: int = 12
     terms = [term for term in terms if term][:4]
     if not terms:
         return []
-    kind, vector = _mode()
+    kind, schema = _mode()
     if kind == "pgvector":
+        distance = _distance(schema)
         where = " OR ".join(f"title LIKE :term{index} OR text LIKE :term{index}" for index in range(len(terms)))
         statement = text(
-            f"SELECT {', '.join(FIELDS)}, 1 - (embedding <=> CAST(:query AS {vector})) AS score FROM rag_chunks "
-            f"WHERE embedding_model = :model AND ({where}) ORDER BY embedding <=> CAST(:query AS {vector}) LIMIT :limit")
+            f"SELECT {', '.join(FIELDS)}, 1 - ({distance}) AS score FROM rag_chunks "
+            f"WHERE embedding_model = :model AND ({where}) ORDER BY {distance} LIMIT :limit")
         values = {"query": _literal(query), "model": model, "limit": limit, **{f"term{index}": f"%{term}%" for index, term in enumerate(terms)}}
         with get_engine().connect() as connection:
             rows = connection.execute(statement, values).mappings().all()

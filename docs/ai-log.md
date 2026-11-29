@@ -107,7 +107,7 @@ AI 기능을 만들면서 정한 것, 재 본 것, 틀렸던 것을 날짜순으
 | 검색 대상 | 팀이 공식 원문을 읽고 정리한 자료 세 가지: 주요 정책 8건, 최근 10년 정책 연혁 27건과 시기 구분 5개, 부동산 기초(용어 36개, 거래·개발·투자 절차와 평가 지표) |
 | 청크 | 134개 (정책 16, 연혁 27, 시기 5, 용어 36, 절차·지표 50). 글자 수가 아니라 뜻 단위로 나눔. 중간값 181자, 최대 556자 |
 | 임베딩 | `gemini-embedding-2`, 768차원. 질문과 문서에 서로 다른 접두어를 붙임(수업 5주차와 같은 형식) |
-| 저장·검색 | `rag_chunks` 테이블. PostgreSQL + pgvector 에서는 SQL 의 `<=>`(코사인 거리), 로컬 SQLite 에서는 numpy 로 코사인 유사도 |
+| 저장·검색 | `rag_chunks` 테이블. PostgreSQL + pgvector 에서는 SQL 의 `<=>`(코사인 거리), 로컬 SQLite 나 pgvector 가 없는 PostgreSQL 에서는 numpy 로 코사인 유사도. 두 방식의 결과가 같은 것을 확인함 |
 | 검색 설정 | 위에서 5개(`TOP_K`), 가장 가까운 청크의 유사도가 0.66 미만이면 근거 없음(`MIN_SCORE`), 정확한 낱말이 제목에 있으면 +0.06 · 본문에만 있으면 +0.03 |
 | 답 작성 | `gemini-3.5-flash-lite`. 결과 스키마: 종류(answer · no_evidence)와 문장 목록, 문장마다 근거 번호 |
 | 코드 | `rag_corpus.py`(청크) · `rag_store.py`(저장·검색) · `rag_index.py`(색인) · `ask.py`(분류·검색·작성·검사) · 테스트 `tests/backend/test_ai_ask.py` |
@@ -172,9 +172,28 @@ AI 기능을 만들면서 정한 것, 재 본 것, 틀렸던 것을 날짜순으
 - 한 사람(IP)은 1분에 8번, 전체는 1분에 12번까지. 넘으면 429와 안내 문구를 돌려준다. 질문 하나는 보통 임베딩 1번과 작성 1번을 부른다(다시 요청하면 작성 2번). 지역 브리핑 시험에서 30여 건을 연달아 불렀을 때 모델의 한도에 걸렸으므로 그보다 낮게 잡았다. 모델의 정확한 한도 값은 확인하지 않았다.
 - 질문은 2~300자. 그 밖의 입력 항목은 거절한다.
 
+### pgvector 확인 (2026-11-29)
+
+처음에는 로컬 SQLite(numpy 계산)로만 돌렸다. 운영 DB에 올리기 전에 Docker 로 PostgreSQL 17.12 + pgvector 0.8.7 (`pgvector/pgvector:pg17`)을 띄워 pgvector 경로를 실제로 돌렸다.
+
+| 확인한 것 | 결과 |
+|---|---|
+| 서버가 확장과 테이블을 스스로 준비 | `CREATE EXTENSION` 성공, `embedding` 열이 `vector(768)`, RLS 켜짐, `GET /ai/rag/status` 의 mode 가 `pgvector` |
+| 색인 | 134개 저장, 다시 실행하면 0개 임베딩, 같은 ID 는 고치고(upsert) 지운 청크만 다시 채움 |
+| 청크 자신의 벡터로 검색 | 134개 모두 자신이 1위, 유사도 1.000000, 검색 한 번에 약 6ms |
+| SQL 의 `<=>` 와 numpy 계산 비교 | 질문 20개에서 위 5개의 순서가 모두 같고, 점수 차이는 최대 0.0000003 |
+| 검색 평가 32문항 | SQLite 때와 같은 결과 (1위 23/24 → 낱말 반영 후 24/24, 무관한 질문 8/8 걸러짐) |
+| 서버를 이 DB에 붙여 실제 질문 3개 | 답 2건 검사 통과, 무관한 질문 1건은 "찾지 못했습니다" |
+| pgvector 가 없는 PostgreSQL (`postgres:17`) | 경고를 남기고 `embedding` 을 글자로 저장, mode 가 `python`, 색인과 검색 정상 |
+| `database/migrations/005_rag_chunks.sql` 을 직접 실행 | 오류 없이 실행되고, 그 테이블을 서버 코드가 그대로 사용 |
+
+**여기서 찾은 문제.** Supabase 처럼 확장을 `extensions` 스키마에 설치하고 접속의 `search_path` 에 그 스키마가 없는 DB를 만들어 돌리자, 검색이 `operator does not exist: extensions.vector <=> extensions.vector` 로 실패했다. 타입에는 스키마를 붙였지만 연산자에는 붙이지 않았기 때문이다. `embedding OPERATOR("extensions".<=>) …` 처럼 연산자에도 스키마를 붙여 고쳤다. Supabase 는 보통 접속의 `search_path` 에 `extensions` 를 넣어 두지만, 그 설정에 기대지 않게 됐다. 설정이 다른 접속이었다면 챗봇 검색이 통째로 실패했을 문제다.
+
+다시 확인하는 방법은 `tests/backend/test_rag_pgvector.py` 맨 위에 있다(Docker 로 DB를 띄우고 `TEST_PGVECTOR_URL` 을 주면 실행되고, 평소에는 건너뛴다).
+
 ### 남은 한계
 
-- **pgvector 경로를 실제 PostgreSQL 에서 돌려 보지 못했다.** 로컬에는 SQLite 뿐이라 numpy 계산 경로만 실제로 검증했다. 운영 DB에 올리기 전에 pgvector 가 있는 PostgreSQL 에서 색인과 검색을 한 번 돌려 봐야 한다.
+- **운영 Supabase 자체에서는 아직 돌려 보지 않았다.** 로컬 PostgreSQL 에 같은 구성(확장이 `extensions` 스키마)을 만들어 확인한 것까지다. 접속 방식(Session pooler)과 권한은 운영에서 한 번 더 확인해야 한다. 배포 뒤 `GET /api/ai/rag/status` 의 mode 가 `pgvector` 인지 본다.
 - 검색 대상이 2026년 10월 5일까지 검토한 자료다. 그 뒤의 자동 수집 발표와 원문 전체는 아직 넣지 않았다.
 - 용어집에 없는 지표 용어(전세가율 등)는 답하지 못한다.
 - 한 번에 질문 하나만 본다. 앞 질문을 이어 묻는 대화는 지원하지 않는다.

@@ -31,5 +31,9 @@ ALTER TABLE rag_chunks ENABLE ROW LEVEL SECURITY;
 --   SELECT id, title, 1 - (embedding <=> '[0.01, -0.02, …]'::extensions.vector) AS score
 --   FROM rag_chunks WHERE embedding_model = 'gemini-embedding-2'
 --   ORDER BY embedding <=> '[0.01, -0.02, …]'::extensions.vector LIMIT 5;
--- 청크가 수백 개라 인덱스 없이 전부 비교해도 충분히 빠르다. 수만 개로 늘면 HNSW 인덱스를 만든다:
+-- 위 문장은 search_path 에 extensions 가 들어 있는 접속(Supabase SQL Editor)에서 그대로 실행된다.
+-- search_path 에 없으면 '<=>' 를 찾지 못하므로, 서버 코드는 연산자에도 스키마를 붙인다:
+--   embedding OPERATOR(extensions.<=>) CAST(:query AS extensions.vector)
+-- 청크가 수백 개라 인덱스 없이 전부 비교해도 충분히 빠르다(로컬 PostgreSQL 에서 검색 한 번에 약 6ms).
+-- 수만 개로 늘면 HNSW 인덱스를 만든다:
 --   CREATE INDEX IF NOT EXISTS ix_rag_chunks_embedding ON rag_chunks USING hnsw (embedding extensions.vector_cosine_ops);
