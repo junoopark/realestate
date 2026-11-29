@@ -1,6 +1,7 @@
 import { Link, Route, Routes } from 'react-router-dom'
 import { Layout } from './components/Layout'
 import { About } from './pages/About'
+import { Ask } from './pages/Ask'
 import { Home } from './pages/Home'
 import { Planned } from './pages/Planned'
 import { Region } from './pages/Region'
@@ -25,7 +26,7 @@ export default function App() {
         <Route path="forecast" element={<Planned page="forecast" />} />
         <Route path="policy" element={<Planned page="policy" />} />
         <Route path="zone" element={<Planned page="zone" />} />
-        <Route path="ask" element={<Planned page="ask" />} />
+        <Route path="ask" element={<Ask />} />
         <Route path="about" element={<About />} />
         <Route path="*" element={<NotFound />} />
       </Route>

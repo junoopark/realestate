@@ -194,3 +194,73 @@ class RegionBriefOut(BaseModel):
     problems: list[str] = Field(default=[], description="마지막 검사에서 걸린 문제 (규칙 문장으로 대신한 경우)")
     usage: BriefUsageOut | None = None
     generated_at: str
+
+
+class AskIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    question: str = Field(min_length=2, max_length=300, description="질문 (2~300자). 답을 만들려고 AI 모델로 보내므로 개인정보를 넣지 않는다")
+
+
+class AskSentenceOut(BaseModel):
+    text: str
+    sources: list[int] = Field(description="이 문장의 근거 번호 (sources[].n)")
+
+
+class AskSourceOut(BaseModel):
+    n: int = Field(description="근거 번호")
+    kind: str = Field(description="policy 주요 정책 · history 정책 연혁 · era 시기 구분 · term 용어 · guide 절차·지표 · indicator 지역 지표(서버 계산)")
+    title: str
+    agency: str | None = None
+    published_at: str | None = Field(default=None, description="발표일(또는 시행일) 'YYYY-MM-DD'")
+    url: str | None = Field(default=None, description="공식 원문 주소")
+    source_name: str | None = None
+    excerpt: str = Field(description="모델에 보낸 근거 글 전체")
+    score: float | None = Field(default=None, description="질문과의 코사인 유사도 (지표 근거는 없음)")
+    link: str | None = Field(default=None, description="서비스 안의 관련 화면")
+    cited: bool = Field(description="답의 문장이 실제로 가리킨 근거인지")
+
+
+class AskLinkOut(BaseModel):
+    label: str
+    to: str
+
+
+class AskRetrievalOut(BaseModel):
+    top_score: float = Field(description="가장 가까운 청크의 유사도")
+    min_score: float = Field(description="이보다 낮으면 근거가 없다고 보고 모델을 부르지 않는다")
+    count: int
+
+
+class AskOut(BaseModel):
+    """kind: answer 근거와 대조한 답 · no_evidence 자료에서 찾지 못함 · advice 사라·팔라는 질문(판단하지 않음)
+    · forecast 가격 전망 질문(지금까지의 숫자만) · sources_only 검사를 통과한 답을 만들지 못해 근거만 제공."""
+    kind: Literal["answer", "no_evidence", "advice", "forecast", "sources_only"]
+    question: str
+    sentences: list[AskSentenceOut]
+    sources: list[AskSourceOut]
+    note: str | None = None
+    links: list[AskLinkOut] = []
+    verified: bool = Field(description="문장의 근거 번호와 숫자를 근거 글과 대조해 통과했는지")
+    attempts: int = Field(description="답을 쓰려고 모델을 부른 횟수 (0 = 부르지 않음)")
+    problems: list[str] = []
+    model: str | None = None
+    usage: BriefUsageOut | None = None
+    retrieval: AskRetrievalOut | None = None
+    generated_at: str
+
+
+class RagStatusOut(BaseModel):
+    mode: str = Field(description="pgvector: SQL 의 <=> 로 검색 · python: 서버가 코사인 유사도를 계산")
+    chunks: int
+    by_kind: dict[str, int]
+    embedding_models: list[str]
+    updated_at: str | None = None
+
+
+class RagSyncOut(RagStatusOut):
+    status: str = Field(description="ok · partial(요청 한도로 일부만 색인. 다시 부르면 이어서 한다)")
+    embedded: int
+    pending: int
+    unchanged: int
+    deleted: int
+    embedding_model: str

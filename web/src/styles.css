@@ -164,3 +164,46 @@ a.feature:hover { border-color: var(--navy-deep); color: inherit; }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; overflow-wrap: anywhere; }
 @media (max-width: 600px) { .kv { grid-template-columns: minmax(0, 1fr); gap: 2px 0; } .kv dd { margin-bottom: 8px; } .hero h1 { font-size: 26px; } }
+
+/* 홈의 질문창 */
+.hero-grid { display: flex; flex-wrap: wrap; gap: 28px; align-items: center; }
+.hero-grid > div { flex: 1 1 420px; min-width: 0; }
+.hero-ask { flex: 1 1 420px; min-width: 0; }
+.hero-ask label { display: block; font-size: 13px; font-weight: 700; color: var(--navy-deep); margin-bottom: 6px; }
+.hero-ask > div { display: flex; gap: 8px; }
+.hero-ask input { flex: 1; min-width: 0; font: inherit; font-size: 15px; min-height: 44px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); }
+.hero-ask p { margin-top: 6px; font-size: 12px; color: var(--muted); }
+.button.send { border-color: var(--navy-deep); background: var(--navy-deep); color: #fff; font-weight: 700; min-height: 44px; white-space: nowrap; }
+.button.send:disabled { background: #9aa3b8; border-color: #9aa3b8; cursor: default; }
+
+/* AI 챗봇 */
+.chat { max-width: 860px; display: flex; flex-direction: column; gap: 18px; padding-bottom: 8px; }
+.suggested { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.suggested .button { min-height: 36px; text-align: left; }
+.turns { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 22px; }
+.turns > li { display: flex; flex-direction: column; gap: 8px; scroll-margin-top: 12px; }
+.question { align-self: flex-end; max-width: 85%; background: var(--navy-deep); color: #fff; padding: 9px 14px; border-radius: 14px 14px 2px 14px; font-size: 15px; overflow-wrap: anywhere; }
+.answer-head { display: flex; flex-wrap: wrap; gap: 6px; }
+.answer .sentences { margin-top: 12px; }
+.answer-sub { margin-top: 12px; font-size: 12px; font-weight: 700; color: var(--navy-deep); }
+.answer-sub + .sentences { margin-top: 6px; }
+.answer-empty { margin-top: 12px; font-size: 14px; color: var(--ink-2); background: var(--soft); border-radius: 8px; padding: 12px 14px; }
+.answer-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.link-button { display: inline-flex; align-items: center; text-decoration: none; }
+.sources { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; font-size: 13px; }
+.sources h3, .sources > summary { font-size: 13px; font-weight: 700; color: var(--navy-deep); }
+.sources ol { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.source { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 8px; padding: 8px; border-radius: 8px; }
+.source > b { color: var(--blue); font-size: 12px; background: var(--selected); border-radius: 5px; height: 20px; display: grid; place-items: center; }
+.source.is-cited { background: var(--selected); }
+.source.is-cited > b { background: var(--surface); }
+.source-title { font-weight: 500; color: var(--ink); }
+.source-meta { font-size: 12px; color: var(--muted); }
+.source details { margin-top: 4px; font-size: 12px; }
+.source details summary { color: var(--blue); }
+.source-text { margin-top: 6px; white-space: pre-line; color: var(--ink-2); line-height: 1.65; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+.source-links { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 4px; font-size: 12px; }
+.ask-form { display: flex; gap: 8px; align-items: stretch; position: sticky; bottom: 0; background: var(--surface); padding: 10px 0 4px; }
+.ask-form textarea { flex: 1; min-width: 0; font: inherit; font-size: 15px; line-height: 1.5; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line-strong); resize: vertical; color: var(--ink); }
+.ask-note { font-size: 12px; color: var(--muted); }
+.text-button { font: inherit; font-size: 12px; color: var(--blue); background: none; border: 0; padding: 0; text-decoration: underline; cursor: pointer; }

@@ -1,0 +1,226 @@
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { ApiError, askQuestion, type AskResult, type AskSource } from '../lib/api'
+
+const SUGGESTED = [
+  '서울에서 집 살 때 대출은 얼마까지 돼?',
+  '전세사기 피해자 지원은 어떻게 돼?',
+  '8·13 대책 내용이 뭐야?',
+  '계약갱신청구권은 언제 시행됐어?',
+  '서울 월세는 요즘 어떻고 관련 정책은 뭐가 있어?',
+  '서울 월세 앞으로 오를까?',
+  '지금 서울에서 집 사도 될까?',
+]
+const KIND_LABEL: Record<string, string> = { policy: '주요 정책', history: '정책 연혁', era: '시기 구분', term: '용어', guide: '절차·지표', indicator: '지역 지표' }
+const MAX_LENGTH = 300
+
+type Turn = { id: number; question: string; status: 'loading' | 'done' | 'error' | 'stopped'; result?: AskResult; message?: string }
+
+const dateText = (value: string | null) => (value ? `${value.slice(0, 4)}년 ${Number(value.slice(5, 7))}월 ${Number(value.slice(8, 10))}일` : null)
+
+function SourceItem({ source, highlighted }: { source: AskSource; highlighted: boolean }) {
+  const meta = [KIND_LABEL[source.kind] ?? source.kind, source.agency, dateText(source.published_at)].filter(Boolean).join(' · ')
+  return (
+    <li className={highlighted ? 'source is-cited' : 'source'}>
+      <b>{source.n}</b>
+      <div>
+        <div className="source-title">{source.title}</div>
+        <div className="source-meta">{meta}</div>
+        <details>
+          <summary>근거 글 보기</summary>
+          <p className="source-text">{source.excerpt}</p>
+        </details>
+        <div className="source-links">
+          {source.url && <a href={source.url} target="_blank" rel="noreferrer">{source.source_name ?? '공식 원문'} ↗</a>}
+          {source.link && <Link to={source.link}>이 지역 브리핑 보기 →</Link>}
+        </div>
+      </div>
+    </li>
+  )
+}
+
+function Answer({ result }: { result: AskResult }) {
+  const [picked, setPicked] = useState<number[]>([])
+  const cited = result.sources.filter((source) => source.cited)
+  const others = result.sources.filter((source) => !source.cited)
+  const answered = result.kind === 'answer'
+  const guided = result.kind === 'advice' || result.kind === 'forecast'
+
+  return (
+    <div className="answer">
+      <div className="answer-head">
+        {answered && <span className="chip chip-ok">근거와 대조함{result.attempts > 1 ? ' (한 번 다시 씀)' : ''}</span>}
+        {result.kind === 'no_evidence' && <span className="chip chip-plain">자료에서 찾지 못함</span>}
+        {result.kind === 'advice' && <span className="chip chip-warn">판단은 드리지 않습니다</span>}
+        {result.kind === 'forecast' && <span className="chip chip-warn">전망은 예측 모델 결과로만</span>}
+        {result.kind === 'sources_only' && <span className="chip chip-warn">검사를 통과한 답이 없어 근거만 제공</span>}
+      </div>
+
+      {result.note && <p className={result.kind === 'no_evidence' ? 'answer-empty' : 'brief-note'}>{result.note}</p>}
+
+      {result.sentences.length > 0 && (
+        <>
+          {guided && <p className="answer-sub">지금까지의 숫자 (서버가 계산)</p>}
+          <ul className="sentences">
+            {result.sentences.map((sentence) => (
+              <li key={sentence.text}>
+                {sentence.text}
+                {sentence.sources.map((n) => (
+                  <button key={n} type="button" className="fact-ref" aria-label={`근거 ${n} 보기`} onClick={() => setPicked(sentence.sources)}>{n}</button>
+                ))}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      {result.links.length > 0 && (
+        <div className="answer-links">
+          {result.links.map((link) => <Link key={link.to + link.label} to={link.to} className="button link-button">{link.label}</Link>)}
+        </div>
+      )}
+
+      {cited.length > 0 && (
+        <section className="sources" aria-label="답의 근거">
+          <h3>근거 {cited.length}건</h3>
+          <ol>
+            {cited.map((source) => <SourceItem key={source.n} source={source} highlighted={picked.includes(source.n)} />)}
+          </ol>
+        </section>
+      )}
+      {others.length > 0 && (
+        <details className="sources" open={result.kind === 'sources_only'}>
+          <summary>{answered ? `함께 찾았지만 답에 쓰지 않은 자료 ${others.length}건` : `찾은 자료 ${others.length}건`}</summary>
+          <ol>
+            {others.map((source) => <SourceItem key={source.n} source={source} highlighted={false} />)}
+          </ol>
+        </details>
+      )}
+
+      {answered && (
+        <p className="brief-meta">
+          {result.model} · {result.usage?.seconds ?? '—'}초 · AI가 검토한 정책 자료를 근거로 쓴 답입니다. 문장의 숫자와 근거 번호는 대조했지만 틀릴 수 있으니,
+          번호를 눌러 근거를 확인해 주세요.
+        </p>
+      )}
+    </div>
+  )
+}
+
+export function Ask() {
+  const [params, setParams] = useSearchParams()
+  const [turns, setTurns] = useState<Turn[]>([])
+  const [input, setInput] = useState('')
+  const running = useRef<AbortController | null>(null)
+  const counter = useRef(0)
+  const last = useRef<HTMLLIElement>(null)
+  const busy = turns.some((turn) => turn.status === 'loading')
+
+  const send = (text: string) => {
+    const question = text.replace(/\s+/g, ' ').trim()
+    if (question.length < 2 || running.current) return
+    const id = ++counter.current
+    const controller = new AbortController()
+    running.current = controller
+    setInput('')
+    setTurns((list) => [...list, { id, question, status: 'loading' }])
+    const settle = (patch: Partial<Turn>) => {
+      if (running.current === controller) running.current = null
+      setTurns((list) => list.map((turn) => (turn.id === id ? { ...turn, ...patch } : turn)))
+    }
+    askQuestion(question, controller.signal).then(
+      (result) => settle({ status: 'done', result }),
+      (error: unknown) => {
+        if (controller.signal.aborted) settle({ status: 'stopped' })
+        else settle({ status: 'error', message: error instanceof ApiError ? error.message : '알 수 없는 오류가 났습니다.' })
+      },
+    )
+  }
+
+  // 홈의 질문창에서 넘어온 질문(?q=)은 한 번만 보낸다. 개발 모드(StrictMode)는 이 효과를 두 번 실행하므로 ref 로 막는다.
+  // 화면을 떠날 때 요청을 취소하지 않는다: 개발 모드의 가짜 '떠남'이 방금 보낸 질문을 취소해 버리기 때문이다.
+  // 떠난 뒤 도착한 답은 그냥 버려진다.
+  const opened = useRef(false)
+  useEffect(() => {
+    const asked = params.get('q')
+    if (!asked || opened.current) return
+    opened.current = true
+    setParams({}, { replace: true })
+    send(asked.slice(0, MAX_LENGTH))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
+    last.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  }, [turns.length])
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    send(input)
+  }
+  const onKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+      event.preventDefault()
+      send(input)
+    }
+  }
+
+  return (
+    <>
+      <div className="page-head">
+        <div className="wrap">
+          <h1>KHMI AI에 묻기</h1>
+          <p>검토한 정책 자료를 근거로 답하고, 근거 번호로 원문을 확인할 수 있게 합니다. 가격 전망은 예측 모델 결과로만 안내하고, 사고팔지에 대한 판단은 하지 않습니다.</p>
+        </div>
+      </div>
+      <div className="wrap section chat">
+        {turns.length === 0 && (
+          <section className="card" aria-labelledby="suggested-title">
+            <h2 id="suggested-title">이런 것을 물어볼 수 있습니다</h2>
+            <p className="card-sub">2016년 이후 주요 주택정책, 최근 발표한 정책, 거래 절차와 용어, 지역 지표</p>
+            <div className="suggested">
+              {SUGGESTED.map((question) => <button key={question} type="button" className="button" onClick={() => send(question)}>{question}</button>)}
+            </div>
+          </section>
+        )}
+
+        <ol className="turns" aria-live="polite">
+          {turns.map((turn, index) => (
+            <li key={turn.id} ref={index === turns.length - 1 ? last : undefined}>
+              <p className="question"><span className="sr-only">질문: </span>{turn.question}</p>
+              <div className="card">
+                {turn.status === 'loading' && (
+                  <div className="state" role="status">
+                    <p className="state-label">자료를 찾고 답을 쓰는 중입니다. 답의 숫자를 근거와 대조한 뒤 보여 드립니다…</p>
+                    <div className="skeleton" aria-hidden="true"><span style={{ width: '92%' }} /><span style={{ width: '78%' }} /><span style={{ width: '60%' }} /></div>
+                    <button type="button" className="button" onClick={() => running.current?.abort()}>멈추기</button>
+                  </div>
+                )}
+                {turn.status === 'stopped' && <p className="state-label">답변을 멈췄습니다.</p>}
+                {turn.status === 'error' && (
+                  <div className="state state-error" role="alert">
+                    <p className="state-title">답을 받지 못했습니다</p>
+                    <p className="state-label">{turn.message}</p>
+                    <button type="button" className="button" disabled={busy} onClick={() => send(turn.question)}>다시 질문</button>
+                  </div>
+                )}
+                {turn.status === 'done' && turn.result && <Answer result={turn.result} />}
+              </div>
+            </li>
+          ))}
+        </ol>
+
+        <form className="ask-form" onSubmit={submit}>
+          <label htmlFor="question" className="sr-only">질문</label>
+          <textarea id="question" rows={2} maxLength={MAX_LENGTH} value={input} placeholder="궁금한 정책을 물어보세요 (Enter 보내기 · Shift+Enter 줄바꿈)"
+                    onChange={(event) => setInput(event.target.value)} onKeyDown={onKey} />
+          <button type="submit" className="button send" disabled={busy || input.trim().length < 2}>{busy ? '답하는 중' : '보내기'}</button>
+        </form>
+        <p className="ask-note">
+          질문은 답을 만들기 위해 Google Gemini로 보내집니다. 주민등록번호·계좌번호 같은 개인정보는 입력하지 마세요. 이 화면의 대화는 새로 고치면 사라집니다.
+          {turns.length > 0 && !busy && <> <button type="button" className="text-button" onClick={() => setTurns([])}>대화 지우기</button></>}
+        </p>
+      </div>
+    </>
+  )
+}

@@ -24,6 +24,12 @@ async def lifespan(app):
     except Exception:
         # DB 연결이 잘못돼도 정적 사본(backend/data)으로 정성 자료는 계속 제공한다.
         logging.getLogger(__name__).error("Storage unavailable; serving reviewed files when possible.")
+    try:
+        # 챗봇의 검색 테이블. 여기서 실패해도 다른 기능은 그대로 동작한다(챗봇만 503 을 돌려준다).
+        from app.services import rag_store
+        rag_store.ensure_schema()
+    except Exception:
+        logging.getLogger(__name__).error("RAG store unavailable; /ai/ask will answer 503.")
     yield
 
 

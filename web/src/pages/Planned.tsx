@@ -30,15 +30,6 @@ const PLANS = {
       '시도별 규제지역 비중은 예측 지표의 입력으로 씁니다.',
     ],
   },
-  ask: {
-    title: 'AI 챗봇', lead: '지표와 정책을 한 문장으로 섞어 물으면, 정책 원문을 근거로 답합니다.', prototype: '/ask.html',
-    items: [
-      '답의 문장마다 근거 번호를 붙이고, 번호를 누르면 원문이 열립니다.',
-      '답을 돌려주기 전에 숫자와 날짜, 근거 번호를 원문과 대조합니다. 틀리면 한 번만 다시 요청합니다.',
-      '자료에서 답을 찾지 못하면 추측하지 않고 멈춥니다.',
-      '가격 전망 질문에는 예측 모델 결과만 옮기고, 사고팔지에 대한 판단은 하지 않습니다.',
-    ],
-  },
 }
 
 export function Planned({ page }: { page: keyof typeof PLANS }) {
@@ -62,7 +53,7 @@ export function Planned({ page }: { page: keyof typeof PLANS }) {
             <a href={PROTOTYPE + plan.prototype} target="_blank" rel="noreferrer">프로토타입 화면 열기 ↗</a>
           </p>
           <p>
-            지금 동작하는 화면은 <Link to="/region">지역 브리핑</Link>입니다.
+            지금 동작하는 화면은 <Link to="/region">지역 브리핑</Link>과 <Link to="/ask">AI 챗봇</Link>입니다.
           </p>
         </section>
       </div>

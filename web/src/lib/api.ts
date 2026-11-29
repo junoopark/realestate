@@ -109,3 +109,70 @@ export async function fetchSeries(vars: string[], region: string, start: string,
     values: Object.fromEntries(metrics.map((metric) => [metric.var, metric.series[region]])),
   }
 }
+
+// ── /ai/ask (AI 챗봇) ────────────────────────────────────────────────────
+
+export type AskSource = {
+  n: number
+  kind: 'policy' | 'history' | 'era' | 'term' | 'guide' | 'indicator' | string
+  title: string
+  agency: string | null
+  published_at: string | null
+  url: string | null
+  source_name: string | null
+  excerpt: string
+  score: number | null
+  link: string | null
+  cited: boolean
+}
+
+export type AskResult = {
+  /** answer 근거와 대조한 답 · no_evidence 자료에 없음 · advice 사라·팔라는 질문 · forecast 전망 질문 · sources_only 근거만 */
+  kind: 'answer' | 'no_evidence' | 'advice' | 'forecast' | 'sources_only'
+  question: string
+  sentences: { text: string; sources: number[] }[]
+  sources: AskSource[]
+  note: string | null
+  links: { label: string; to: string }[]
+  verified: boolean
+  attempts: number
+  problems: string[]
+  model: string | null
+  usage: { seconds: number; prompt_tokens: number; completion_tokens: number } | null
+  retrieval: { top_score: number; min_score: number; count: number } | null
+  generated_at: string
+}
+
+export async function askQuestion(question: string, signal?: AbortSignal): Promise<AskResult> {
+  const timeout = new AbortController()
+  let timedOut = false
+  // 임베딩 1번 + 모델 최대 2번(각 20초 한도)이라 넉넉히 기다린다.
+  const timer = setTimeout(() => {
+    timedOut = true
+    timeout.abort()
+  }, 70_000)
+  const cancel = () => timeout.abort()
+  signal?.addEventListener('abort', cancel)
+  try {
+    const response = await fetch('/api/ai/ask', {
+      method: 'POST',
+      signal: timeout.signal,
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ question }),
+    })
+    if (!response.ok) {
+      const detail = await response.json().then((body) => (typeof body?.detail === 'string' ? body.detail : null), () => null)
+      const fallback = response.status === 422 ? '질문은 2자 이상 300자 이하로 입력해 주세요.' : `서버가 요청을 처리하지 못했습니다 (HTTP ${response.status}).`
+      throw new ApiError('server', detail ?? fallback, response.status)
+    }
+    return (await response.json()) as AskResult
+  } catch (error) {
+    if (error instanceof ApiError) throw error
+    if (signal?.aborted) throw error
+    if (timedOut) throw new ApiError('timeout', '응답이 너무 오래 걸립니다. 잠시 뒤 다시 시도해 주세요.')
+    throw new ApiError('network', '서버에 연결하지 못했습니다. 인터넷 연결이나 서버 상태를 확인해 주세요.')
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener('abort', cancel)
+  }
+}

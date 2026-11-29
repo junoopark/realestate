@@ -9,7 +9,8 @@
 |---|---|---|
 | `/` | 홈 | 기능 안내 |
 | `/region` | 지역 브리핑 with AI | 동작. 실제 지표로 숫자를 계산하고 AI 문장은 검증 후 표시 |
-| `/forecast` `/policy` `/zone` `/ask` | 예측 지표, 정책 브리핑, 규제지역 지도, AI 챗봇 | 준비 중. 만들 내용과 프로토타입 링크만 있음 |
+| `/ask` | AI 챗봇 | 동작. 검토한 정책 자료에서 근거를 찾아 답하고(RAG), 답의 숫자와 근거 번호를 대조한 뒤 표시 |
+| `/forecast` `/policy` `/zone` | 예측 지표, 정책 브리핑, 규제지역 지도 | 준비 중. 만들 내용과 프로토타입 링크만 있음 |
 | `/about` | 프로젝트 소개 | 구성과 주소 |
 
 ## 로컬에서 실행
@@ -22,7 +23,8 @@ cd backend
 python -m venv .venv
 .venv\Scripts\activate          # macOS·Linux: source .venv/bin/activate
 pip install -r requirements.txt
-copy .env.example .env          # LLM_API_KEY 에 Gemini 키를 넣는다. 비워 두면 규칙 문장만 나온다
+copy .env.example .env          # LLM_API_KEY 에 Gemini 키를 넣는다. 비워 두면 규칙 문장만 나오고 챗봇은 답하지 못한다
+python -m app.rag_sync          # 챗봇이 검색할 자료를 색인한다 (처음 한 번, 자료가 바뀌면 다시). 1~2분 걸린다
 uvicorn app.main:app --port 8000
 
 # 터미널 2 — 화면 (http://127.0.0.1:5173)

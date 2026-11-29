@@ -9,7 +9,7 @@ import os
 import time
 from functools import lru_cache
 
-from openai import OpenAI, OpenAIError
+from openai import OpenAI, OpenAIError, RateLimitError
 from pydantic import BaseModel, ValidationError
 
 TIMEOUT_SECONDS = 20.0
@@ -19,12 +19,13 @@ class LLMError(Exception):
     """모델 호출 실패 또는 응답이 스키마에 맞지 않음. 메시지에 키·주소를 담지 않는다.
 
     retry=True 는 다시 요청하면 나아질 수 있는 실패(형식 오류·잘림)다. 연결 실패·시간 초과는 False 로 두어
-    사용자를 두 번 기다리게 하지 않는다.
+    사용자를 두 번 기다리게 하지 않는다. rate_limited=True 는 요청 한도에 걸린 것으로, 잠시 기다리면 풀린다.
     """
 
-    def __init__(self, message: str, *, retry: bool = False):
+    def __init__(self, message: str, *, retry: bool = False, rate_limited: bool = False):
         super().__init__(message)
         self.retry = retry
+        self.rate_limited = rate_limited
 
 
 def configured() -> bool:
@@ -33,6 +34,34 @@ def configured() -> bool:
 
 def model_name() -> str:
     return os.getenv("LLM_MODEL", "").strip()
+
+
+EMBED_DIM = 768  # DB 의 vector(768) 열과 같아야 한다. 기본 3,072차원 대신 768차원을 요청한다 (수업 5주차와 같은 값).
+
+
+def embed_model() -> str:
+    return os.getenv("LLM_EMBED_MODEL", "").strip() or "gemini-embedding-2"
+
+
+def embed(texts: list[str], kind: str, titles: list[str] | None = None) -> list[list[float]]:
+    """텍스트마다 벡터 하나. kind 는 'query'(질문) 또는 'document'(색인할 청크)."""
+    if not configured():
+        raise LLMError("LLM 이 설정되지 않았습니다.")
+    # Gemini Embedding 의 접두어 형식: 입력이 질문인지 문서인지 알려 준다.
+    if kind == "query":
+        inputs = [f"task: search result | query: {text}" for text in texts]
+    else:
+        inputs = [f"title: {title} | text: {text}" for title, text in zip(titles or ["none"] * len(texts), texts)]
+    try:
+        response = _client().embeddings.create(model=embed_model(), input=inputs, dimensions=EMBED_DIM)
+    except OpenAIError as exc:
+        raise LLMError(f"임베딩 호출 실패 ({type(exc).__name__})", rate_limited=isinstance(exc, RateLimitError)) from exc
+    # 결과는 입력 순서대로 온다. Gemini 의 호환 주소는 첫 항목의 index 를 비워 보내므로(None) index 로 정렬하지 않는다.
+    # 2026-11-29 에 묶음 요청과 낱개 요청의 벡터가 순서대로 같은 것을 확인했다.
+    vectors = [item.embedding for item in response.data]
+    if len(vectors) != len(texts) or any(len(vector) != EMBED_DIM for vector in vectors):
+        raise LLMError("임베딩 응답의 개수나 차원이 요청과 다릅니다.")
+    return vectors
 
 
 @lru_cache(maxsize=1)
@@ -56,7 +85,7 @@ def ask_json(messages: list[dict], schema: type[BaseModel], *, max_tokens: int =
             **({"reasoning_effort": effort} if effort else {}),
         )
     except OpenAIError as exc:
-        raise LLMError(f"모델 호출 실패 ({type(exc).__name__})") from exc
+        raise LLMError(f"모델 호출 실패 ({type(exc).__name__})", rate_limited=isinstance(exc, RateLimitError)) from exc
     choice = response.choices[0]
     content = choice.message.content or ""
     if choice.finish_reason == "length" or not content.strip():
