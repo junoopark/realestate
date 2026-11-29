@@ -11,7 +11,7 @@ from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 
-from app.routers import indicators, qualitative, usage
+from app.routers import ai, indicators, qualitative, usage
 from app.services.content_store import initialize_storage
 
 
@@ -32,7 +32,8 @@ app = FastAPI(
     version="0.2.0",
     description=(
         "주택시장 지표 대시보드 백엔드. 정량 지표는 한국부동산원 R-ONE·한국은행 ECOS·통계청 KOSIS Open API 에서 받아 "
-        "PostgreSQL(Supabase)에 캐시하고 `/indicators` 로 제공합니다. 정성 자료(기초 지식·정책)는 `/knowledge`·`/policies` 입니다."
+        "PostgreSQL(Supabase)에 캐시하고 `/indicators` 로 제공합니다. 정성 자료(기초 지식·정책)는 `/knowledge`·`/policies` 입니다. "
+        "AI 기능은 `/ai` 입니다 — 숫자는 서버가 계산하고 LLM 은 문장만 쓰며, 검증을 통과한 문장만 내보냅니다."
     ),
     lifespan=lifespan,
     # 문서·Swagger 의 주소를 사이트 주소(https://www.khmi.kr/api/…)로 통일한다. 아래 StripApiPrefix 덕분에 서버 주소로 직접 와도 같은 경로가 통한다
@@ -75,6 +76,7 @@ app.add_middleware(StripApiPrefix)  # 마지막에 넣은 미들웨어가 가장
 app.include_router(indicators.router)
 app.include_router(qualitative.router)
 app.include_router(usage.router)
+app.include_router(ai.router)
 
 
 @app.get("/")

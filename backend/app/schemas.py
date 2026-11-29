@@ -115,3 +115,82 @@ class UsageReceiptOut(BaseModel):
     duplicates: int
     rejected: int
     ignored: bool = False
+
+
+# ── AI 기능 (/ai) ─────────────────────────────────────────────────────────
+
+class RegionHeadlineOut(BaseModel):
+    word: str = Field(description="코드가 규칙으로 정한 한 낱말 평가: 큰 폭 상승 · 상승 · 보합 · 하락")
+    now: str = Field(description="월세통합가격지수 현재 값")
+    change: str = Field(description="최근 N개월 변화율 (예: '+2.1%')")
+    direction: int = Field(description="변화율의 부호: 1 · 0 · -1")
+    monthly: str = Field(description="월평균 변화율")
+    rank: int
+    of: int = Field(description="순위를 매긴 시도 수")
+    average: str = Field(description="시도 평균 변화율")
+
+
+class RegionRowOut(BaseModel):
+    key: str
+    var: str = Field(description="변수 ID (예: V001)")
+    name: str = Field(description="표에 쓰는 짧은 이름")
+    label: str
+    period: str = Field(description="이 지표의 기준 월 'YYYY-MM'")
+    now: str
+    change: str = Field(description="1년 변화. 가격지수는 변화율(%), 나머지는 1년 전 값과의 차이. 없으면 '—'")
+    rank: int | None = None
+    of: int | None = None
+
+
+class FactOut(BaseModel):
+    id: str = Field(description="사실 번호 (예: F2). AI 문장이 근거로 가리킨다")
+    text: str
+
+
+class RegionSourceOut(BaseModel):
+    var: str
+    label: str = ""
+    source: str = Field(default="", description="통계표 코드 (예: 'R-ONE A_2024_00054')")
+    source_name: str = ""
+    url: str = ""
+    period: str | None = Field(default=None, description="받은 자료의 가장 최근 시점")
+
+
+class RegionFactsOut(BaseModel):
+    """지역 브리핑의 숫자. 모두 서버 코드가 지표 API 값으로 계산한다 (LLM 을 부르지 않는다)."""
+    region: str
+    window_months: int
+    period: str = Field(description="월세통합가격지수 기준 월")
+    headline: RegionHeadlineOut
+    rows: list[RegionRowOut]
+    facts: list[FactOut]
+    sources: list[RegionSourceOut]
+    data_fetched_at: str | None = Field(default=None, description="지표를 기관에서 마지막으로 받은 시각(UTC)")
+    notes: list[str] = []
+
+
+class BriefSentenceOut(BaseModel):
+    text: str
+    facts: list[str] = Field(description="이 문장의 근거 사실 번호")
+
+
+class BriefUsageOut(BaseModel):
+    seconds: float
+    prompt_tokens: int
+    completion_tokens: int
+
+
+class RegionBriefOut(BaseModel):
+    """지역 동향 문장. source='llm' 이면 검사를 통과한 AI 문장, 'rule' 이면 규칙으로 만든 문장이다."""
+    region: str
+    window_months: int
+    period: str
+    sentences: list[BriefSentenceOut]
+    source: Literal["llm", "rule"]
+    verified: bool = Field(description="숫자·부호·비교·금지 표현 검사를 통과했는지")
+    attempts: int = Field(description="모델을 부른 횟수 (0 = 부르지 않음, 2 = 한 번 다시 요청함)")
+    model: str | None = None
+    note: str | None = Field(default=None, description="규칙 문장으로 대신한 이유")
+    problems: list[str] = Field(default=[], description="마지막 검사에서 걸린 문제 (규칙 문장으로 대신한 경우)")
+    usage: BriefUsageOut | None = None
+    generated_at: str
