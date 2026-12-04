@@ -1,7 +1,24 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "redirects": [
+    { "source": "/index.html", "destination": "/", "permanent": false },
+    { "source": "/policies.html", "destination": "/policy/news", "permanent": false },
+    { "source": "/learn.html", "destination": "/learn", "permanent": false },
+    { "source": "/about.html", "destination": "/about", "permanent": false },
+    { "source": "/usage.html", "destination": "/usage", "permanent": false },
+    { "source": "/presentation.html", "destination": "/classic/presentation.html", "permanent": false },
+    { "source": "/demo.html", "destination": "/classic/demo.html", "permanent": false }
+  ],
   "rewrites": [
     { "source": "/api/:path*", "destination": "https://realestate-roh-api.onrender.com/:path*" },
     { "source": "/(.*)", "destination": "/index.html" }
+  ],
+  "headers": [
+    {
+      "source": "/api/:path*",
+      "headers": [
+        { "key": "x-vercel-enable-rewrite-caching", "value": "1" }
+      ]
+    }
   ]
 }

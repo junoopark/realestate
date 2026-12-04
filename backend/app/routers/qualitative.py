@@ -1,9 +1,10 @@
 import hmac
 import os
 
-from fastapi import APIRouter, Header, HTTPException, Query
+from fastapi import APIRouter, Header, HTTPException, Query, Response
 
 from app.db.session import storage_info
+from app.services import http_cache
 from app.services.content_store import get_content, read_seed
 from app.services.policy_collector import collect_all, read_monitor
 from app.services.policy_sources import COVERAGE_NOTE, SOURCES
@@ -64,6 +65,30 @@ def history():
             "note": "공식 발표를 검토해 선정한 정책 변화 연표입니다. 발표일 기준이며 전체 정책 목록이나 현재 적용 규정은 아닙니다.",
         },
     }
+
+
+@router.get("/policies/ledger", summary="주요 대책 원장과 정책 기조 지수 (검토한 자료)")
+def ledger(response: Response):
+    """주요 대책(policies: 요약·이전과 비교·상황별 영향·시행 시점·출처), 2016년 이후 정책 기조 지수(stance: 지금 값,
+    계단 꼴 points, 사건 events), 분야별 흐름(flows), 수단별 지금 상태(tools), 최근 발표(news)를 한 번에 돌려준다.
+    검토한 JSON(backend/data/policy-ledger.json)을 그대로 제공하며 계산하거나 외부 기관을 부르지 않는다. 기준일은 `as_of`.
+    정책 기조 지수는 대출·세제·청약·임대차 규칙의 강화·완화만 세고, 규제지역 지정·해제는 `/zones` 에서 따로 본다."""
+    content, available = content_response("policy-ledger")
+    if available:
+        http_cache.shared(response)   # 검토한 자료라 자주 바뀌지 않는다. 저장소에 닿지 못해 파일로 답한 응답은 보관하지 않는다
+    return {**content, "storage": storage_info(available)}
+
+
+@router.get("/zones", summary="규제지역 변경 이력과 시군구별 상태 (검토한 자료)")
+def zones(response: Response):
+    """조정대상지역·투기과열지구·투기지역과 토지거래허가구역(주택)의 변경 사건(events), 시군구별 지정·해제 이력(history),
+    시도별 규제지역 비중의 월별 값(shares)을 돌려준다. 날짜는 효력이 생긴 날 기준이다.
+    사건의 `reg`·`ltp` 는 `codes` 와 같은 순서로 시군구마다 한 글자씩 적은 상태 문자열이고, 글자의 뜻은 `state_legend` 에 있다.
+    검토한 JSON(backend/data/zones.json)을 그대로 제공하며 계산하거나 외부 기관을 부르지 않는다."""
+    content, available = content_response("zones")
+    if available:
+        http_cache.shared(response)
+    return {**content, "storage": storage_info(available)}
 
 
 @router.post("/policies/refresh")

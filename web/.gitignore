@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# 통합 전 정적 화면의 복사본 (scripts/copy-classic.mjs 가 빌드 전에 만든다)
+public/classic

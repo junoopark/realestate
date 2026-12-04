@@ -12,7 +12,9 @@ export default defineConfig({
   plugins: [react()],
   server: {
     proxy: {
-      '^/api/(indicators|policies|knowledge|usage)': { target: live, changeOrigin: true },
+      // 이용 기록(POST)은 운영 통계에 섞이지 않게 로컬 서버로 보낸다.
+      '^/api/usage/events': { target: local, changeOrigin: true },
+      '^/api/(indicators|policies/(monitor|history)|policies$|knowledge|usage)': { target: live, changeOrigin: true },
       '/api': { target: local, changeOrigin: true },
     },
   },

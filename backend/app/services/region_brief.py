@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 import requests
 from pydantic import BaseModel
 
-from app.services import cache, llm
+from app.services import ai_store, cache, llm
 from app.services.regions import SIDO
 
 logger = logging.getLogger(__name__)
@@ -40,6 +40,10 @@ VARS = [spec[1] for spec in INDEXES + LEVELS] + [UNSOLD[1]]
 BUNDLE_TTL = 15 * 60          # 지표 묶음: 운영 CDN 이 1시간 캐시하므로 15분이면 충분하다
 BRIEF_TTL = 6 * 60 * 60       # 검증을 통과한 AI 문장: 같은 자료에는 다시 부르지 않는다
 FALLBACK_TTL = 5 * 60         # 규칙 문장으로 대신한 결과: 5분 뒤 다시 시도한다(장애 중 매 요청마다 부르지 않게)
+# 프롬프트나 검사 규칙을 바꾸면 올린다: DB 에 보관한 문장을 새로 쓰게 된다.
+# v2 (2026-12-03): 기준 시점이 다른 사실을 한 시점으로 묶은 문장을 걸러 내는 검사와 그 규칙을 프롬프트에 더했다.
+# v3 (2026-12-03): v2 의 문장은 숫자마다 "2026년 10월 기준"을 되풀이해 읽기 무거웠다. 같은 시점의 사실은 묶고 시점을 한 번만 적게 했다.
+PROMPT_VERSION = "v3"
 _briefs: dict[str, tuple[float, dict]] = {}
 
 
@@ -248,13 +252,53 @@ class BriefDraft(BaseModel):
 
 NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
 # 이 브리핑은 지나간 숫자의 서술이다. 원인·전망·권유는 쓰지 않는다(README 해설 원칙).
-BANNED = re.compile(r"전망|예상|예측|것으로 보|될 것|할 것|오를|내릴|사야|팔아야|매수|매도|추천|권유|권장|투자|때문|덕분|영향으로|탓")
+# '매수'는 지표 이름 '매매수급동향' 안에도 들어 있어, 앞이 '매'이거나 뒤가 '급'이면 권유로 보지 않는다
+# (2026-12-03: 서울 보고서 요약이 이 이름 때문에 두 번 모두 탈락한 것을 보고 고쳤다).
+BANNED = re.compile(r"전망|예상|예측|것으로 보|될 것|할 것|오를|내릴|사야|팔아야|(?<!매)매수(?!급)|매도|추천|권유|권장|투자|때문|덕분|영향으로|탓")
 MOVE = re.compile(r"(상승|올랐|올라|오른|오르|증가|늘었|늘어|확대|플러스)|(하락|내렸|내려|내린|내리|감소|줄었|줄어|축소|마이너스|떨어)")
 COMPARE = re.compile(r"(상승|올랐|올라|오른|오르|증가|늘었|늘어|확대|높|웃돌|상회|많)|(하락|내렸|내려|내린|내리|감소|줄었|줄어|축소|낮|밑돌|하회|적)")
 
 
 def _numbers(text: str) -> set[str]:
-    return {token.replace(",", "") for token in NUMBER.findall(text)}
+    """글 속의 숫자들. '1,088' 과 '1088', '09' 와 '9' 를 같은 숫자로 본다 (챗봇의 ask.numbers 와 같은 규칙).
+
+    앞의 0 을 떼지 않으면 사실의 '2026-09-21' 과 문장의 '2026년 9월 21일' 이 다른 숫자로 보인다. 2026-12-03 에 주거안정플랜 브리핑이
+    맞는 문장인데도 두 번 떨어져 규칙 문장으로 대신 나간 원인이었다. 소수는 그대로 견준다('0.6' 과 '0.60' 은 다르게 본다).
+    """
+    found = set()
+    for token in NUMBER.findall(text):
+        token = token.replace(",", "")
+        found.add(token if "." in token else str(int(token)))
+    return found
+
+
+YEAR = re.compile(r"(\d{4})년")
+MONTH = re.compile(r"(?<!\d)(\d{1,2})월")
+YEAR_MONTH = re.compile(r"(\d{4})년\s*(\d{1,2})월")
+
+
+def _periods(text: str) -> set[tuple[int, int]]:
+    """글에 적힌 기준 시점 (연, 월). '최근 3개월', '1년 전', '2017년 이후' 는 시점이 아니다."""
+    return {(int(year), int(month)) for year, month in YEAR_MONTH.findall(text)}
+
+
+def _missing_periods(text: str, cited: list[dict]) -> list[tuple[str, str]]:
+    """문장이 기준 시점을 적었는데, 근거로 쓴 사실 가운데 그 시점이 아닌 것이 있으면 (사실 번호, 그 사실의 시점)을 돌려준다.
+
+    "2026년 9월 기준 미분양은 43호이고 … 순이동자 수는 -3,297명입니다"처럼 한 시점으로 여러 숫자를 묶으면, 10월 기준인 순이동자 수가
+    9월 값으로 읽힌다. 숫자는 사실과 같아 숫자 검사로는 잡히지 않는다 (2026-12-03 에 보관된 문장 77건 가운데 8건에서 찾았다).
+    문장이 '2026년 10월 …, 9월 …'처럼 연도를 한 번만 적는 경우도 있어 연도와 달을 따로 모아 본다.
+    """
+    years = {int(year) for year in YEAR.findall(text)}
+    months = {int(month) for month in MONTH.findall(text)}
+    if not years or not months:
+        return []
+    missing = []
+    for item in cited:
+        own = _periods(item["text"])
+        if own and not any(year in years and month in months for year, month in own):
+            missing.append((item["id"], "·".join(f"{year}년 {month}월" for year, month in sorted(own))))
+    return missing
 
 
 def _occurrences(number: str, text: str):
@@ -272,8 +316,15 @@ def _after(text: str, end: int) -> str:
     return re.split(r"[,;·()]|\d", text[end:end + 16])[0]
 
 
-def check(sentences: list[BriefSentence], facts: list[dict]) -> list[str]:
-    """문장을 내보내도 되는지 본다. 문제가 없으면 빈 목록. 문제 문구는 재요청 프롬프트에 그대로 쓴다."""
+def check(sentences: list[BriefSentence], facts: list[dict], banned_words=None, periods: bool = True) -> list[str]:
+    """문장을 내보내도 되는지 본다. 문제가 없으면 빈 목록. 문제 문구는 재요청 프롬프트에 그대로 쓴다.
+
+    banned_words: 쓰면 안 되는 표현의 정규식. 비우면 통계 문장용 BANNED(원인·전망·권유)를 쓴다.
+    정책 문장은 원문에 '투자수요' 같은 낱말이 있어 더 좁은 규칙(권유·가격 방향의 단정)을 넘긴다.
+    periods: 기준 시점 검사를 할지. 통계 사실은 사실마다 기준 시점이 하나라 검사한다. 정책 사실의 날짜는 발표일·효력일·종료일처럼
+    역할이 여러 가지라 이 검사가 맞지 않는다(2026-12-03 에 6·30 대책 문장이 틀리지 않았는데도 떨어져, 정책 문장에서는 껐다).
+    """
+    banned_words = banned_words or BANNED
     by_id = {item["id"]: item for item in facts}
     problems = []
     if not 2 <= len(sentences) <= 4:
@@ -287,13 +338,16 @@ def check(sentences: list[BriefSentence], facts: list[dict]) -> list[str]:
         if unknown or not cited:
             problems.append(f"문장 {order}: 근거 사실 번호가 없거나 목록에 없는 번호입니다({', '.join(unknown) or '없음'}).")
             continue
-        banned = BANNED.search(text)
+        banned = banned_words.search(text)
         if banned:
             problems.append(f"문장 {order}: 원인·전망·권유 표현('{banned.group()}')은 쓸 수 없습니다.")
         allowed = set().union(*(_numbers(item["text"]) for item in cited))
         extra = sorted(_numbers(text) - allowed)
         if extra:
             problems.append(f"문장 {order}: 근거로 적은 사실에 없는 숫자({', '.join(extra)})가 있습니다. 숫자를 바꾸거나 다른 사실의 숫자를 쓰지 마세요.")
+        for fact_id, when in (_missing_periods(text, cited) if periods else ()):
+            problems.append(f"문장 {order}: 사실 {fact_id}의 기준 시점({when})이 문장에 없습니다. "
+                            "기준 시점이 다른 사실을 함께 쓸 때는 숫자마다 그 시점을 적으세요.")
         signs: dict[str, set[int]] = {}
         for item in cited:
             for number, sign in item["signed"]:
@@ -332,6 +386,7 @@ SYSTEM = (
     "3. 원인, 전망, 매수·매도 권유를 쓰지 않는다. 지나간 숫자와 그 높낮이만 서술한다.\n"
     "4. 문장마다 근거로 쓴 사실 번호를 facts 에 적는다. 그 문장의 숫자는 모두 그 사실들에 있어야 한다.\n"
     "5. '~습니다' 체의 평이한 문장 3개를 쓴다. 한 문장은 120자 이내다.\n"
+    "6. 기준 시점(예: 2026년 9월 기준)이 같은 사실끼리 한 문장에 묶고 그 시점은 문장에서 한 번만 적는다. 기준 시점이 다른 사실을 같은 문장에 넣을 때는 그 숫자 바로 앞에 그 사실의 시점을 따로 적는다. sentences 의 항목 하나에는 문장 하나만 쓴다.\n"
     "반드시 JSON으로만 답한다."
 )
 
@@ -364,21 +419,23 @@ def rule_sentences(facts: dict) -> list[dict]:
     return result
 
 
-def _write(facts: dict) -> dict:
-    base = {"region": facts["region"], "window_months": facts["window_months"], "period": facts["period"],
-            "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+def write_verified(facts: list[dict], messages: list[dict], rule: list[dict], *, label: str, max_tokens: int = 700, banned_words=None,
+                   periods: bool = True) -> dict:
+    """사실 목록으로 쓰게 한 문장을 검사해 돌려준다. 지역 브리핑·지역 검토 보고서·시장 특이점 요약이 함께 쓴다.
 
+    검사(check)를 통과하지 못하면 지적 사항을 붙여 한 번만 다시 요청하고, 그래도 안 되거나 모델을 부를 수 없으면 규칙 문장(rule)으로 대신한다.
+    돌려주는 값: sentences · source('llm'|'rule') · verified · attempts · model · note · problems · usage.
+    """
     def fallback(note, attempts, problems):
-        return {**base, "sentences": rule_sentences(facts), "source": "rule", "verified": True, "attempts": attempts,
-                "model": None, "note": note, "problems": problems, "usage": None}
+        return {"sentences": rule, "source": "rule", "verified": True, "attempts": attempts, "model": None, "note": note, "problems": problems, "usage": None}
 
     if not llm.configured():
         return fallback("LLM 이 설정되지 않아 규칙으로 만든 문장을 보여 드립니다.", 0, [])
-    messages, problems, attempts, unreachable = _prompt(facts), [], 0, False
+    problems, attempts, unreachable = [], 0, False
     seconds = prompt_tokens = completion_tokens = 0
     for attempts in (1, 2):
         try:
-            draft, usage = llm.ask_json(messages, BriefDraft)
+            draft, usage = llm.ask_json(messages, BriefDraft, max_tokens=max_tokens)
         except llm.LLMError as exc:
             problems = [str(exc)]
             if exc.retry and attempts == 1:
@@ -389,12 +446,12 @@ def _write(facts: dict) -> dict:
         seconds += usage["seconds"]
         prompt_tokens += usage["prompt_tokens"] or 0
         completion_tokens += usage["completion_tokens"] or 0
-        problems = check(draft.sentences, facts["facts"])
+        problems = check(draft.sentences, facts, banned_words, periods)
         if not problems:
-            return {**base, "sentences": [sentence.model_dump() for sentence in draft.sentences], "source": "llm", "verified": True,
+            return {"sentences": [sentence.model_dump() for sentence in draft.sentences], "source": "llm", "verified": True,
                     "attempts": attempts, "model": usage["model"], "note": None, "problems": [],
                     "usage": {"seconds": round(seconds, 2), "prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens}}
-        logger.warning("region brief rejected (%s, %s개월, attempt %s): %s", facts["region"], facts["window_months"], attempts, problems)
+        logger.warning("%s rejected (attempt %s): %s", label, attempts, problems)
         messages = messages + [
             {"role": "assistant", "content": usage["raw"]},
             {"role": "user", "content": "아래 문제가 있어 그대로 쓸 수 없다. 문제를 모두 고쳐 전체를 다시 써라.\n" + "\n".join(f"- {p}" for p in problems)},
@@ -405,12 +462,34 @@ def _write(facts: dict) -> dict:
     return fallback("AI 문장이 검증을 통과하지 못해 규칙으로 만든 문장을 보여 드립니다.", attempts, problems)
 
 
+def stored_or_written(kind: str, scope: str, digest: str, write, version: str = PROMPT_VERSION) -> dict:
+    """검증을 통과한 문장을 DB 에서 찾고, 없으면 write() 로 새로 써서 보관한다 (규칙 문장은 보관하지 않는다).
+
+    열쇠에 모델 이름과 프롬프트 판(version)을 넣어, 모델이나 프롬프트를 바꾸면 새로 쓴다.
+    """
+    key = f"{kind}:{scope}:{digest}:{llm.model_name() or 'none'}:{version}"
+    stored = ai_store.get(key) if llm.configured() else None
+    if stored:
+        return stored
+    result = write()
+    if result["source"] == "llm":
+        ai_store.put(key, f"{kind}:{scope}", result)
+    return result
+
+
+def _write(facts: dict) -> dict:
+    base = {"region": facts["region"], "window_months": facts["window_months"], "period": facts["period"],
+            "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    written = write_verified(facts["facts"], _prompt(facts), rule_sentences(facts), label=f"region brief ({facts['region']}, {facts['window_months']}개월)")
+    return {**base, **written}
+
+
 def region_brief(region: str, months: int) -> dict:
     facts = region_facts(region, months)
     key = f"{region}:{months}:{facts['digest']}"
     hit = _briefs.get(key)
     if hit and hit[0] > time.time():
         return hit[1]
-    result = _write(facts)
+    result = stored_or_written("brief", f"{region}:{months}", facts["digest"], lambda: _write(facts))
     _briefs[key] = (time.time() + (BRIEF_TTL if result["source"] == "llm" else FALLBACK_TTL), result)
     return result

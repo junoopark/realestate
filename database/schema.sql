@@ -1,5 +1,6 @@
 -- KHMI 정량·정성 스키마. ORM(backend/app/db/models.py)에 대응한다. DB 소유자로 실행한다.
 -- 이용 기록은 migrations/003_activity_logs.sql, migrations/004_usage_events.sql을 함께 참고한다.
+-- AI 챗봇의 검색 테이블은 migrations/005_rag_chunks.sql, AI 문장 보관 테이블은 migrations/006_ai_outputs.sql 에 설명이 있다.
 -- FastAPI는 시작 시 activity_logs를 제외한 ORM 테이블 중 없는 테이블만 만든다.
 -- 익명/공개 REST 정책은 없다. 브라우저는 FastAPI 를 통해서만 읽는다.
 
@@ -141,6 +142,15 @@ CREATE TABLE IF NOT EXISTS policy_briefs (
     status VARCHAR(20) NOT NULL,
     error TEXT
 );
+-- ── AI 기능: 검증을 통과한 문장 보관 (설명은 migrations/006_ai_outputs.sql) ──
+CREATE TABLE IF NOT EXISTS ai_outputs (
+    key VARCHAR(160) PRIMARY KEY,                        -- '종류:대상:자료 지문:모델:프롬프트 판'
+    scope VARCHAR(80) NOT NULL,                          -- '종류:대상'. 자료가 바뀌면 같은 scope 의 옛 줄을 지운다
+    payload JSON NOT NULL,
+    created_at VARCHAR(40) NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_ai_outputs_scope ON ai_outputs(scope);
+ALTER TABLE ai_outputs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE policy_briefs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE content_snapshots ENABLE ROW LEVEL SECURITY;
 ALTER TABLE policy_source_states ENABLE ROW LEVEL SECURITY;

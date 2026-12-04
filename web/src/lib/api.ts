@@ -1,12 +1,14 @@
 // 서버 호출 한 곳. 화면은 같은 출처의 /api/… 만 부른다 (개발: Vite 프록시, 배포: Vercel rewrite).
 // LLM 키는 서버에만 있고 이 파일에는 주소와 응답 모양만 있다.
+import type { Bundle } from './series'
 
 export const SIDO = ['서울', '부산', '대구', '인천', '광주', '대전', '울산', '세종', '경기', '강원', '충북', '충남', '전북', '전남', '경북', '경남', '제주'] as const
 export type Sido = (typeof SIDO)[number]
 export const WINDOWS = [3, 6, 12] as const
 export type WindowMonths = (typeof WINDOWS)[number]
+export const isSido = (value: string | null | undefined): value is Sido => (SIDO as readonly string[]).includes(value ?? '')
 
-export type ApiErrorKind = 'network' | 'timeout' | 'notfound' | 'server'
+export type ApiErrorKind = 'network' | 'timeout' | 'notfound' | 'busy' | 'server'
 
 /** 화면이 그대로 보여 줄 수 있는 오류. kind 로 '빈 결과'(notfound)와 '장애'를 구분한다. */
 export class ApiError extends Error {
@@ -20,10 +22,11 @@ export class ApiError extends Error {
   }
 }
 
-type Params = Record<string, string | number>
+type Params = Record<string, string | number | undefined>
+type Options = { signal?: AbortSignal; timeoutMs?: number; method?: 'GET' | 'POST'; body?: unknown }
 
-export async function getJson<T>(path: string, params: Params = {}, options: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<T> {
-  const query = new URLSearchParams(Object.entries(params).map(([key, value]) => [key, String(value)])).toString()
+export async function getJson<T>(path: string, params: Params = {}, options: Options = {}): Promise<T> {
+  const query = new URLSearchParams(Object.entries(params).filter(([, value]) => value !== undefined).map(([key, value]) => [key, String(value)])).toString()
   const timeout = new AbortController()
   let timedOut = false
   const timer = setTimeout(() => {
@@ -34,10 +37,16 @@ export async function getJson<T>(path: string, params: Params = {}, options: { s
   const cancel = () => timeout.abort()
   options.signal?.addEventListener('abort', cancel)
   try {
-    const response = await fetch(`/api${path}${query ? `?${query}` : ''}`, { signal: timeout.signal, headers: { Accept: 'application/json' } })
+    const response = await fetch(`/api${path}${query ? `?${query}` : ''}`, {
+      method: options.method ?? 'GET',
+      signal: timeout.signal,
+      headers: { Accept: 'application/json', ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+    })
     if (!response.ok) {
       const detail = await response.json().then((body) => (typeof body?.detail === 'string' ? body.detail : null), () => null)
       if (response.status === 404) throw new ApiError('notfound', detail ?? '자료가 없습니다.', 404)
+      if (response.status === 429) throw new ApiError('busy', detail ?? '요청이 많습니다. 1분쯤 뒤에 다시 시도해 주세요.', 429)
       throw new ApiError('server', detail ?? `서버가 요청을 처리하지 못했습니다 (HTTP ${response.status}).`, response.status)
     }
     return (await response.json()) as T
@@ -52,7 +61,43 @@ export async function getJson<T>(path: string, params: Params = {}, options: { s
   }
 }
 
-// ── /ai/region ───────────────────────────────────────────────────────────
+// 같은 주소는 잠깐 다시 부르지 않는다: 화면을 오갈 때 같은 자료를 또 받지 않게. 실패한 요청은 기억하지 않는다.
+const memo = new Map<string, { at: number; promise: Promise<unknown> }>()
+
+export function cachedJson<T>(path: string, params: Params = {}, ttlMs = 5 * 60_000, timeoutMs?: number): Promise<T> {
+  const key = `${path}?${JSON.stringify(params)}`
+  const hit = memo.get(key)
+  if (hit && Date.now() - hit.at < ttlMs) return hit.promise as Promise<T>
+  const promise = getJson<T>(path, params, { timeoutMs })
+  memo.set(key, { at: Date.now(), promise })
+  promise.catch(() => memo.delete(key))
+  return promise
+}
+
+// ── /indicators (지표) ───────────────────────────────────────────────────
+
+/** 51개 변수 전체. 약 1MB 라 CDN 이 캐시하고, 서버가 잠들어 있으면 첫 응답이 오래 걸릴 수 있어 넉넉히 기다린다. */
+export const fetchBundleAll = () => cachedJson<Bundle>('/indicators/bundle', { set: 'all' }, 10 * 60_000, 60_000)
+
+export const fetchBundleVars = (vars: string[], start?: string) => cachedJson<Bundle>('/indicators/bundle', { vars: vars.join(','), start }, 10 * 60_000, 60_000)
+
+export type IndicatorVariable = {
+  id: string; label: string; driver: string; source: string; source_ref: string; freq: string; scope: string; unit: string; enabled: boolean
+  first_period: string | null; last_period: string | null; rows: number; last_fetched_at: string | null; last_status: string | null; last_error: string | null; stale: boolean
+}
+export type IndicatorSource = { name: string; organization: string; url: string; license: string; method: string }
+export type IndicatorStatus = {
+  variables: IndicatorVariable[]
+  sources?: Record<string, IndicatorSource>
+  panel?: { loaded: boolean; variables: number; series: number; values: number; generated: string; loaded_at: string }
+  refresh_hours: number
+  checked_at?: string
+  keys?: Record<string, boolean>
+}
+export const fetchIndicatorStatus = () => cachedJson<IndicatorStatus>('/indicators/status', {}, 5 * 60_000, 40_000)
+export const fetchIndicatorList = () => cachedJson<IndicatorStatus>('/indicators', {}, 5 * 60_000, 40_000)
+
+// ── /ai/region (지역 브리핑) ──────────────────────────────────────────────
 
 export type RegionRow = { key: string; var: string; name: string; label: string; period: string; now: string; change: string; rank: number | null; of: number | null }
 export type Fact = { id: string; text: string }
@@ -70,10 +115,8 @@ export type RegionFacts = {
   notes: string[]
 }
 
-export type RegionBrief = {
-  region: string
-  window_months: number
-  period: string
+export type Usage = { seconds: number; prompt_tokens: number; completion_tokens: number }
+export type Written = {
   sentences: { text: string; facts: string[] }[]
   source: 'llm' | 'rule'
   verified: boolean
@@ -81,9 +124,10 @@ export type RegionBrief = {
   model: string | null
   note: string | null
   problems: string[]
-  usage: { seconds: number; prompt_tokens: number; completion_tokens: number } | null
+  usage: Usage | null
   generated_at: string
 }
+export type RegionBrief = Written & { region: string; window_months: number; period: string }
 
 export const fetchRegionFacts = (region: string, months: number, signal?: AbortSignal) =>
   getJson<RegionFacts>('/ai/region/facts', { region, months }, { signal })
@@ -91,24 +135,6 @@ export const fetchRegionFacts = (region: string, months: number, signal?: AbortS
 // 모델을 최대 두 번 부를 수 있어(각 20초 한도) 넉넉히 기다린다.
 export const fetchRegionBrief = (region: string, months: number, signal?: AbortSignal) =>
   getJson<RegionBrief>('/ai/region/brief', { region, months }, { signal, timeoutMs: 60_000 })
-
-// ── /indicators (운영 지표 API) ───────────────────────────────────────────
-
-type Metric = { var: string; scope: string; periods: string[]; series: Record<string, (number | null)[]> }
-
-/** 한 지역의 여러 지표 시계열. 응답이 어느 지역 것인지 함께 돌려줘, 조건을 바꾸는 사이에 다른 지역 이름이 붙지 않게 한다. */
-export type RegionSeries = { region: string; periods: string[]; values: Record<string, (number | null)[]> }
-
-export async function fetchSeries(vars: string[], region: string, start: string, signal?: AbortSignal): Promise<RegionSeries> {
-  const bundle = await getJson<{ metrics: Metric[] }>('/indicators/bundle', { vars: vars.join(','), regions: region, start }, { signal })
-  // 같은 변수가 시도·서울 구 단위로 함께 오므로 시도 계열만 쓴다.
-  const metrics = bundle.metrics.filter((metric) => metric.scope === 'sido' && metric.series[region])
-  return {
-    region,
-    periods: metrics[0]?.periods ?? [],
-    values: Object.fromEntries(metrics.map((metric) => [metric.var, metric.series[region]])),
-  }
-}
 
 // ── /ai/ask (AI 챗봇) ────────────────────────────────────────────────────
 
@@ -138,41 +164,265 @@ export type AskResult = {
   attempts: number
   problems: string[]
   model: string | null
-  usage: { seconds: number; prompt_tokens: number; completion_tokens: number } | null
+  usage: Usage | null
   retrieval: { top_score: number; min_score: number; count: number } | null
   generated_at: string
 }
 
-export async function askQuestion(question: string, signal?: AbortSignal): Promise<AskResult> {
-  const timeout = new AbortController()
-  let timedOut = false
-  // 임베딩 1번 + 모델 최대 2번(각 20초 한도)이라 넉넉히 기다린다.
-  const timer = setTimeout(() => {
-    timedOut = true
-    timeout.abort()
-  }, 70_000)
-  const cancel = () => timeout.abort()
-  signal?.addEventListener('abort', cancel)
-  try {
-    const response = await fetch('/api/ai/ask', {
-      method: 'POST',
-      signal: timeout.signal,
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ question }),
-    })
-    if (!response.ok) {
-      const detail = await response.json().then((body) => (typeof body?.detail === 'string' ? body.detail : null), () => null)
-      const fallback = response.status === 422 ? '질문은 2자 이상 300자 이하로 입력해 주세요.' : `서버가 요청을 처리하지 못했습니다 (HTTP ${response.status}).`
-      throw new ApiError('server', detail ?? fallback, response.status)
-    }
-    return (await response.json()) as AskResult
-  } catch (error) {
-    if (error instanceof ApiError) throw error
-    if (signal?.aborted) throw error
-    if (timedOut) throw new ApiError('timeout', '응답이 너무 오래 걸립니다. 잠시 뒤 다시 시도해 주세요.')
-    throw new ApiError('network', '서버에 연결하지 못했습니다. 인터넷 연결이나 서버 상태를 확인해 주세요.')
-  } finally {
-    clearTimeout(timer)
-    signal?.removeEventListener('abort', cancel)
+// 임베딩 1번 + 모델 최대 2번(각 20초 한도)이라 넉넉히 기다린다.
+export const askQuestion = (question: string, signal?: AbortSignal) =>
+  getJson<AskResult>('/ai/ask', {}, { method: 'POST', body: { question }, signal, timeoutMs: 70_000 }).catch((error: unknown) => {
+    if (error instanceof ApiError && error.status === 422) throw new ApiError('server', '질문은 2자 이상 300자 이하로 입력해 주세요.', 422)
+    throw error
+  })
+
+// ── /ai/forecast (예측 지표) ──────────────────────────────────────────────
+
+export type ForecastRegion = {
+  region: string
+  published: boolean
+  reason: string | null
+  /** 자료가 없으면 null. */
+  now: number | null
+  point: number | null
+  change_pct: number | null
+  lo: number | null
+  hi: number | null
+  confidence: string | null
+  alert: 'up' | 'mid' | 'down' | null
+  path: { period: string; point: number | null; lo: number | null; hi: number | null }[]
+  history: { periods: string[]; values: (number | null)[] }
+  backtest: { mae: number | null; baseline_mae: number | null; skill: number | null; coverage80: number | null; n: number }
+  context: { label: string; value: string; period: string }[]
+}
+export type Forecast = {
+  target: string
+  label: string
+  unit: string
+  horizon: number
+  base_period: string
+  target_period: string
+  model: {
+    name: string
+    spec: string
+    features: string[]
+    baseline: string
+    validation: { from: string | null; to: string | null; mae: number; baseline_mae: number }
+    test: { from: string | null; to: string | null; mae: number; baseline_mae: number; skill: number; coverage80: number | null; n: number }
+    candidates: { name: string; spec: string; validation_mae: number }[]
+  }
+  rules: { publish: string; alert_up: number; alert_down: number; confidence: string }
+  regions: ForecastRegion[]
+  summary: { published: number; withheld: string[]; up: string[]; down: string[] }
+  data_fetched_at: string | null
+  generated_at: string
+  notes: string[]
+}
+export const fetchForecast = () => cachedJson<Forecast>('/ai/forecast', {}, 10 * 60_000, 60_000)
+
+// ── /ai/regions/table · /ai/signals · /ai/region/report (지역 비교 · 시장 특이점 · 지역 검토 보고서) ──
+
+export type TableColumn = {
+  key: string
+  label: string
+  short: string
+  unit: string
+  digits: number
+  var: string
+  /** pct 변화율(부호를 붙인다) · level 수준 · count 개수 · share 비중 */
+  kind: 'pct' | 'level' | 'count' | 'share' | 'diff'
+  period: string | null
+  note: string | null
+}
+export type TableRow = { region: string; values: Record<string, number | null>; display: Record<string, string>; ranks: Record<string, number | null>; periods: Record<string, string | null> }
+export type TableView = { id: string; label: string; description: string; columns: string[]; reading: string[] }
+export type RegionsTable = {
+  period: string
+  columns: TableColumn[]
+  rows: TableRow[]
+  views: TableView[]
+  sources: RegionSource[]
+  notes: string[]
+  data_fetched_at: string | null
+}
+export const fetchRegionsTable = () => cachedJson<RegionsTable>('/ai/regions/table', {}, 10 * 60_000, 60_000)
+
+export type Signal = {
+  id: string
+  region: string
+  key: string
+  label: string
+  driver: string
+  var: string
+  period: string
+  value: number
+  display: string
+  z: number
+  direction: number
+  level: 'strong' | 'notable'
+  record: string | null
+  percentile: number
+  rank: number | null
+  of: number | null
+  sentence: string
+  history: { periods: string[]; values: (number | null)[] }
+}
+export type SignalIndicator = { key: string; label: string; short: string; driver: string; driver_name: string; var: string; unit: string; digits: number; kind: string; note: string }
+export type SignalCell = { z: number | null; value: number | null; display: string; period: string | null }
+export type Signals = {
+  period: string
+  threshold: number
+  indicators: SignalIndicator[]
+  regions: string[]
+  matrix: Record<string, Record<string, SignalCell>>
+  signals: Signal[]
+  national: Signal[]
+  counts: { total: number; strong: number; by_region: Record<string, number>; by_driver: Record<string, number> }
+  /** 같은 규칙을 지난 달들에 적용했을 때 달마다 표시된 건수 (이번 달 건수를 읽는 기준). */
+  baseline: { months: number; mean: number; low: number; high: number } | null
+  method: string[]
+  sources: RegionSource[]
+  data_fetched_at: string | null
+  generated_at: string
+}
+export type SignalsBrief = Written & { facts: Fact[] }
+export const fetchSignals = () => cachedJson<Signals>('/ai/signals', {}, 10 * 60_000, 60_000)
+export const fetchSignalsBrief = (signal?: AbortSignal) => getJson<SignalsBrief>('/ai/signals/brief', {}, { signal, timeoutMs: 60_000 })
+
+export type ReportRow = { key: string; label: string; period: string | null; now: string; change: string; change_label: string; rank: number | null; of: number | null; flag: string | null }
+export type ReportGroup = { id: string; title: string; question: string; rows: ReportRow[] }
+export type ReportZone = { name: string; code: string; state: string; since: string | null }
+export type ReportPolicy = { id: string; short: string; name: string; date: string; direction: string; kind: string; status: string; summary: string; checkpoint: string; reading: string; applies: string; url: string | null }
+export type ReportCaution = { level: '주의' | '확인'; title: string; text: string; facts: string[]; to: string | null }
+export type Report = {
+  region: string
+  period: string
+  summary: Written
+  groups: ReportGroup[]
+  policy: {
+    zone: { as_of: string; share: number | null; text: string; items: ReportZone[]; rules: string[] }
+    stance: { now: number | null; label: string; note: string; as_of: string }
+    policies: ReportPolicy[]
+    recent: { title: string; date: string; agency: string; url: string }[]
+  }
+  cautions: ReportCaution[]
+  forecast: ForecastRegion | null
+  facts: Fact[]
+  sources: RegionSource[]
+  notes: string[]
+  data_fetched_at: string | null
+  generated_at: string
+}
+export const fetchReportFacts = (region: string, signal?: AbortSignal) => getJson<Report>('/ai/region/report', { region, summary: 'rule' }, { signal, timeoutMs: 60_000 })
+export const fetchReport = (region: string, signal?: AbortSignal) => getJson<Report>('/ai/region/report', { region }, { signal, timeoutMs: 70_000 })
+
+// ── /policies · /zones · /knowledge · /usage (검토한 자료와 수집 현황) ───
+
+export type Storage = { type: string; available: boolean; persistent: boolean; note: string }
+
+export type PolicyBrief = {
+  id: string; title: string; agency: string; published_at: string; category: string; summary: string; highlights: string[]
+  effective_date: string | null; effective_note: string | null; status: string; status_note?: string | null; risk_points: string[]; impact_path: string | string[] | null
+  source_url: string; source_name: string; original_source_url?: string | null; summary_kind?: string; review_status?: string; verified_at?: string | null
+  generated_at?: string | null; selection_reason?: string | null; source_kind?: string | null; excerpt_url?: string | null; source_checked_at?: string | null; source_stale?: boolean
+}
+export type PolicySource = {
+  id: string; name: string; organization: string; url: string; collection_method: string; monitor_topics?: string; note?: string
+  status?: string; last_checked_at?: string | null; last_success_at?: string | null; error?: string | null; item_count?: number
+}
+export type Policies = {
+  verified_at: string; coverage_note: string; reviewed_coverage_note?: string; sources: PolicySource[]; policies: PolicyBrief[]
+  last_checked_at?: string | null; automation?: { checked_at: string; status: string; count: number; method: string; deferred: number; failed: number } | null
+  storage: Storage
+}
+export const fetchPolicies = () => cachedJson<Policies>('/policies', {}, 5 * 60_000, 40_000)
+
+export type MonitorItem = {
+  id: string; source_id: string; title: string; agency: string; published_at: string; source_url: string; summary: string; category: string
+  matched_keywords: string[]; first_seen_at: string; status: string; summary_kind: string; revision_count?: number
+}
+export type Monitor = { items: MonitorItem[]; sources: PolicySource[]; last_checked_at: string | null; coverage_note: string; storage: Storage }
+export const fetchMonitor = () => cachedJson<Monitor>('/policies/monitor', { limit: 100 }, 5 * 60_000, 40_000)
+
+export type HistoryEra = { id: string; label: string; period: string; from: string; to: string; title: string; summary: string; shift: string; focus: string[] }
+export type HistoryEvent = {
+  id: string; date: string; title: string; short_title: string; agency: string; topics: string[]; directions: string[]; summary: string; change: string; context: string
+  highlights: string[]; timing_note: string; reading_note: string; sources: { title: string; organization: string; url: string }[]; era: string; date_kind?: string
+}
+export type PolicyHistory = { verified_at: string; period_start: string; period_end: string; coverage_note: string; eras: HistoryEra[]; events: HistoryEvent[] }
+export const fetchHistory = () => cachedJson<PolicyHistory>('/policies/history', {}, 30 * 60_000, 40_000)
+
+export type StanceEvent = {
+  id: string; date: string; title: string; summary: string; change: string; kind: string; chips?: { name: string; kind: string }[]; delta: number; after: number; counted: boolean
+  url: string; org: string; policy_id: string | null; label?: string | null
+}
+export type LedgerPolicy = {
+  id: string; short: string; date: string; kind: string; direction: string; name: string; agency: string; tools: string[]; cats: string[]; status: string; zone?: boolean
+  summary: string; highlights: string[]; change: string; timing: string; reading: string; audience: Record<string, string>; relation: string
+  commentary: string; checkpoint: string; watch: string[]; review: { name: string; question: string; grade: string; why: string }[]
+  market?: [string, number | null][]; sources: { title: string; org: string; url: string }[]; ask: string
+}
+export type LedgerNews = { id: string; date: string; cat: string; kind?: string; status: string; direction?: string; title: string; agency?: string; line: string; body?: string; who?: string; when?: string; url: string; checkpoint?: string }
+export type Ledger = {
+  as_of: string
+  verified_at?: string
+  source_note?: string
+  headline?: string
+  stance: {
+    now: number; label: string; summary?: string; base_note: string; rule_note?: string; scope_note?: string; scale_note?: string
+    points: { date: string; value: number }[]; events: StanceEvent[]
+  }
+  recent_12m?: Record<string, number>
+  tools: { name: string; state: string; kind: string }[]
+  flows: { cat: string; now: string; check: string; steps: { stage?: string; date: string; title: string; sub: string }[] }[]
+  policies: LedgerPolicy[]
+  news: LedgerNews[]
+  labels?: { categories?: string[]; audience?: Record<string, string> }
+  notes?: Record<string, string>
+}
+export const fetchLedger = () => cachedJson<Ledger>('/policies/ledger', {}, 30 * 60_000, 40_000)
+
+/** 대책 하나의 세 문장 브리핑. 근거는 정책 원장의 항목뿐이다. */
+export type LedgerBrief = Written & { id: string; name: string; facts: Fact[] }
+export const fetchLedgerBrief = (id: string, signal?: AbortSignal) => getJson<LedgerBrief>('/ai/policy/brief', { id }, { signal, timeoutMs: 60_000 })
+
+export type ZoneEvent = {
+  date: string; announced: string; title: string; source: string; url: string; official: boolean
+  counts: { adj: number; over: number; spec: number; ltp: number; ltp_sigungu?: number }; reg: string; ltp: string
+  changes: { sign: string; head: string; body: string }[]; sido: [string, number][]
+}
+export type Zones = {
+  as_of: string
+  codes: string[]
+  names: Record<string, string>
+  events: ZoneEvent[]
+  history: Record<string, { date: string; zone: string; action: string }[]>
+  shares: { periods: string[]; series: Record<string, number[]> }
+  state_legend: Record<'reg' | 'ltp', Record<string, { label: string; partial: boolean; color: string; base?: string; weight?: number }>>
+  notes: string[]
+}
+export const fetchZones = () => cachedJson<Zones>('/zones', {}, 30 * 60_000, 40_000)
+
+export type KnowledgeSource = { id: string; name: string; organization: string; url: string }
+export type KnowledgeStep = { title: string; description: string; checks: string[] }
+export type KnowledgeFlow = { id?: string; title: string; intro: string; steps: KnowledgeStep[]; pitfalls?: string[]; metrics?: { name: string; formula: string; meaning: string; caution: string }[]; source_ids: string[] }
+export type Knowledge = {
+  title: string; verified_at: string; scope_note: string; sources: KnowledgeSource[]
+  glossary: { id: string; term: string; category: string; definition: string; why: string; source_ids: string[] }[]
+  transactions: KnowledgeFlow[]; development: KnowledgeFlow; investment: KnowledgeFlow
+}
+export const fetchKnowledge = () => cachedJson<Knowledge>('/knowledge', {}, 30 * 60_000, 40_000)
+
+export type UsageCount = { events: number; users?: number; sessions?: number }
+export type UsageStats = {
+  checked_at: string; days: number; source: string; period: { label: string; start_at: string; end_at: string }; notes: string[]; available: boolean
+  totals: Record<string, UsageCount>; users: number; all_time: { events: number; users: number; since: string | null }
+  downloads: { target: string; label: string; scope: string; format: string; downloads: number; users: number; last_at: string }[]
+  views: {
+    available: boolean; since: string | null; sessions: number; totals: Record<string, UsageCount>
+    daily: { day_kst: string; event: string; events: number; sessions: number }[]
+    indicators: { target: string; label: string; scope: string; views: number; sessions: number; last_at: string }[]
+    policies: { target: string; title: string; agency: string; url: string; views: number; opens: number; sessions: number; last_at: string }[]
   }
 }
+export const fetchUsage = (days: number, signal?: AbortSignal) => getJson<UsageStats>('/usage', { days }, { signal, timeoutMs: 40_000 })

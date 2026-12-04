@@ -208,7 +208,7 @@ class AskSentenceOut(BaseModel):
 
 class AskSourceOut(BaseModel):
     n: int = Field(description="근거 번호")
-    kind: str = Field(description="policy 주요 정책 · history 정책 연혁 · era 시기 구분 · term 용어 · guide 절차·지표 · indicator 지역 지표(서버 계산)")
+    kind: str = Field(description="policy 주요 정책 · history 정책 연혁 · era 시기 구분 · term 용어 · guide 절차·지표 · indicator 지역 지표(서버 계산) · forecast 예측 모델 결과(서버 계산)")
     title: str
     agency: str | None = None
     published_at: str | None = Field(default=None, description="발표일(또는 시행일) 'YYYY-MM-DD'")
@@ -233,14 +233,14 @@ class AskRetrievalOut(BaseModel):
 
 class AskOut(BaseModel):
     """kind: answer 근거와 대조한 답 · no_evidence 자료에서 찾지 못함 · advice 사라·팔라는 질문(판단하지 않음)
-    · forecast 가격 전망 질문(지금까지의 숫자만) · sources_only 검사를 통과한 답을 만들지 못해 근거만 제공."""
+    · forecast 가격 전망 질문(지금까지의 숫자와 예측 모델 결과만, 모델을 부르지 않음) · sources_only 검사를 통과한 답을 만들지 못해 근거만 제공."""
     kind: Literal["answer", "no_evidence", "advice", "forecast", "sources_only"]
     question: str
     sentences: list[AskSentenceOut]
     sources: list[AskSourceOut]
     note: str | None = None
     links: list[AskLinkOut] = []
-    verified: bool = Field(description="문장의 근거 번호와 숫자를 근거 글과 대조해 통과했는지")
+    verified: bool = Field(description="문장의 근거 번호와 숫자를 근거 글과 대조하고, 권유·전망 표현과 웹 주소가 없는지 확인해 통과했는지")
     attempts: int = Field(description="답을 쓰려고 모델을 부른 횟수 (0 = 부르지 않음)")
     problems: list[str] = []
     model: str | None = None
@@ -264,3 +264,112 @@ class RagSyncOut(RagStatusOut):
     unchanged: int
     deleted: int
     embedding_model: str
+
+
+# ── 예측 지표 (/ai/forecast) ──────────────────────────────────────────────
+# 오차(mae · baseline_mae)의 단위는 3개월 변화율의 퍼센트포인트다. 예: 실제 +1.2%, 예측 +0.9% 이면 오차 0.3.
+# skill = 1 − mae ÷ baseline_mae (0 보다 크면 직전 값 유지보다 오차가 작다). coverage80 은 0~1 의 비율이다.
+
+class ForecastWindowOut(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+    from_: str | None = Field(default=None, alias="from", description="이 구간에서 실제와 비교한 첫 예측 시점 'YYYY-MM'")
+    to: str | None = Field(default=None, description="마지막 예측 시점 (그 3개월 뒤 값이 이미 공표된 달까지)")
+    mae: float | None = Field(default=None, description="모델의 평균 절대 오차. 단위: 3개월 변화율의 퍼센트포인트, 17개 시도를 합쳐 계산")
+    baseline_mae: float | None = Field(default=None, description="직전 값 유지(변화 0)의 평균 절대 오차. 같은 칸, 같은 단위")
+
+
+class ForecastTestOut(ForecastWindowOut):
+    skill: float | None = Field(default=None, description="1 − mae ÷ baseline_mae")
+    coverage80: float | None = Field(default=None, description="80% 범위 안에 실제 값이 든 비율(0~1). 예측 시점마다 그때 알려진 오차만으로 범위를 만들어 잰 값")
+    n: int = Field(description="비교한 칸 수 (지역 × 예측 시점)")
+
+
+class ForecastCandidateOut(BaseModel):
+    name: str = Field(description="drift · pooled-ridge")
+    spec: str
+    validation_mae: float | None = Field(default=None, description="선택 구간의 3개월 뒤 오차(퍼센트포인트). 이 값이 가장 작은 후보를 골랐다")
+
+
+class ForecastModelOut(BaseModel):
+    name: str = Field(description="고른 모델: drift(최근 변화가 줄어들며 이어짐) · pooled-ridge(17개 시도를 모아 맞춘 릿지 회귀)")
+    spec: str = Field(description="고른 사양을 한 줄로 적은 설명")
+    features: list[str] = Field(description="고른 모델이 읽는 값")
+    baseline: str = Field(description="비교 기준 모델")
+    validation: ForecastWindowOut = Field(description="선택 구간: 후보 가운데 사양 하나를 고르는 데만 쓴 구간")
+    test: ForecastTestOut = Field(description="검증 구간: 사양을 고른 뒤 처음 보는 구간. 지역별 공개 여부를 여기서 정한다")
+    candidates: list[ForecastCandidateOut]
+
+
+class ForecastRulesOut(BaseModel):
+    publish: str = Field(description="공개 기준")
+    alert_up: float = Field(description="3개월 예측 변화율(%)이 이 값 이상이면 alert='up'(급등 경계)")
+    alert_down: float = Field(description="이 값 이하이면 alert='down'(급락 경계). 그 사이는 'mid'(보통)")
+    confidence: str = Field(description="신뢰도 표시 기준 (검증 구간의 skill)")
+
+
+class ForecastPathOut(BaseModel):
+    period: str = Field(description="예측 대상 월 'YYYY-MM'")
+    point: float | None = Field(default=None, description="예측 지수. 공개하지 않는 지역은 null")
+    lo: float | None = None
+    hi: float | None = None
+
+
+class ForecastHistoryOut(BaseModel):
+    periods: list[str] = Field(description="기준 월까지 최근 24개월")
+    values: list[float | None] = Field(description="그 달의 지수 (소수 한 자리). 없으면 null")
+
+
+class ForecastBacktestOut(BaseModel):
+    mae: float | None = Field(default=None, description="이 지역의 검증 구간 오차. 단위: 3개월 변화율의 퍼센트포인트")
+    baseline_mae: float | None = Field(default=None, description="직전 값 유지의 오차. 같은 시점, 같은 단위")
+    skill: float | None = Field(default=None, description="1 − mae ÷ baseline_mae (소수 셋째 자리). 이 값으로 공개 여부와 신뢰도를 정한다")
+    coverage80: float | None = Field(default=None, description="이 지역에서 80% 범위 안에 실제 값이 든 비율(0~1)")
+    n: int = Field(description="비교한 예측 시점 수")
+
+
+class ForecastContextOut(BaseModel):
+    label: str
+    value: str
+    period: str = Field(description="이 값의 기준 월")
+
+
+class ForecastRegionOut(BaseModel):
+    region: str
+    published: bool = Field(description="예측을 공개하는지. false 이면 point · lo · hi · change_pct · confidence · alert 가 null 이다")
+    reason: str | None = Field(default=None, description="공개하지 않는 이유")
+    now: float | None = Field(default=None, description="기준 월의 지수 (소수 한 자리). 그 달 값이 없으면 null")
+    point: float | None = Field(default=None, description="3개월 뒤 예측 지수")
+    change_pct: float | None = Field(default=None, description="기준 월 대비 3개월 뒤 예측 변화율(%, 소수 한 자리). 경보는 이 값으로 정한다")
+    lo: float | None = Field(default=None, description="80% 범위의 아래 끝")
+    hi: float | None = Field(default=None, description="80% 범위의 위 끝")
+    confidence: Literal["높음", "보통", "낮음"] | None = None
+    alert: Literal["up", "mid", "down"] | None = Field(default=None, description="up 급등 경계 · mid 보통 · down 급락 경계")
+    path: list[ForecastPathOut] = Field(description="1 · 2 · 3개월 뒤. 공개하지 않는 지역은 달만 있고 값은 null")
+    history: ForecastHistoryOut
+    backtest: ForecastBacktestOut
+    context: list[ForecastContextOut] = Field(description="그 지역의 최근 지표 값(참고용). 예측의 원인 설명이 아니다")
+
+
+class ForecastSummaryOut(BaseModel):
+    published: int = Field(description="예측을 공개한 지역 수")
+    withheld: list[str] = Field(description="공개하지 않은 지역")
+    up: list[str] = Field(description="급등 경계 지역")
+    down: list[str] = Field(description="급락 경계 지역")
+
+
+class ForecastOut(BaseModel):
+    """월세통합가격지수의 3개월 뒤 예측. 모든 숫자는 서버의 예측 모델(코드)이 계산한다 (LLM 을 부르지 않는다).
+    검증 구간에서 직전 값 유지보다 오차가 작았던 지역만 예측을 싣고, 나머지는 지금까지의 흐름(history)만 싣는다."""
+    target: str = Field(description="목표 변수 ID")
+    label: str
+    unit: str = Field(description="지수의 기준 시점 (자료에서 읽는다)")
+    horizon: int = Field(description="예측 기간(개월)")
+    base_period: str = Field(description="기준 월: 지수가 공표된 가장 최근 달")
+    target_period: str = Field(description="예측 대상 월 (기준 월 + 3개월)")
+    model: ForecastModelOut
+    rules: ForecastRulesOut
+    regions: list[ForecastRegionOut] = Field(description="region 을 주면 그 지역 하나만. summary 는 언제나 17개 시도 기준이다")
+    summary: ForecastSummaryOut
+    data_fetched_at: str | None = Field(default=None, description="지표를 기관에서 마지막으로 받은 시각(UTC)")
+    generated_at: str = Field(description="이 결과를 계산한 시각(UTC). 자료가 같으면 6시간 동안 다시 계산하지 않는다")
+    notes: list[str] = []

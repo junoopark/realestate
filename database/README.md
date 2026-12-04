@@ -1,6 +1,6 @@
 ﻿# 정성 콘텐츠 저장소와 정책 수집
 
-기초 자료와 검증한 정책 요약은 JSON을 원본으로 관리하고, FastAPI 시작 시 DB에 반영합니다. 자동 수집한 후보는 `policy_documents`, 자동 원문 요약은 `policy_briefs`에 별도 보관하여 재배포에도 유지합니다. 정량 지표는 Open API에서 받아 indicator_* 테이블에 캐시합니다(아래 "정량 지표 테이블").
+기초 자료와 검증한 정책 요약은 JSON을 원본으로 관리하고, FastAPI 시작 시 DB에 반영합니다. 자동 수집한 후보는 `policy_documents`, 자동 원문 요약은 `policy_briefs`에 별도 보관하여 재배포에도 유지합니다. 정량 지표는 Open API에서 받아 indicator_* 테이블에 캐시합니다(아래 "정량 지표 테이블"). KHMI AI의 정책 원장과 규제지역 이력도 같은 방식의 검토 JSON이고, 검증을 통과한 AI 문장은 `ai_outputs`, 챗봇의 검색 자료는 `rag_chunks`에 보관합니다(아래 "AI 기능 테이블").
 
 ## 구성
 
@@ -12,6 +12,8 @@
 | GET /policies | 자동 원문 요약 + 검토 자료, 자동 갱신일·검토일·자동화 상태 |
 | GET /policies/monitor | 수집 후보, 기관별 성공 시각·오류, 저장소 상태 |
 | GET /policies/history | 최근 10년 정책의 시기별 변화·발표일·맥락·공식 원문·확인일 |
+| GET /policies/ledger | 주요 대책 원장(8건), 정책 기조 지수, 분야별 흐름, 수단별 상태, 최근 발표 |
+| GET /zones | 규제지역 변경 이력(24건), 시군구별 상태와 이력, 시도별 월 비중 |
 | POST /policies/refresh | X-Admin-Token 인증 후 수집. POLICY_ADMIN_TOKEN 미설정이면 비활성화 |
 
 GET 요청은 외부 수집과 DB 쓰기를 실행하지 않습니다.
@@ -46,7 +48,7 @@ python -m app.collect_policies --export data/policy-monitor.snapshot.json
 1. Supabase Connect → Session pooler의 PostgreSQL URL을 확인합니다.
 2. Render 서버 환경변수 DATABASE_URL에 URL을 저장합니다. 예: postgresql+psycopg://postgres.PROJECT:PASSWORD@HOST.pooler.supabase.com:5432/postgres
 3. 비밀번호의 @, /, # 등은 URL 인코딩합니다. URL·DB 비밀번호·관리자 토큰은 HTML·JS·GitHub에 넣지 않습니다.
-4. 서비스를 재시작합니다. DB 소유자 권한으로 ORM 테이블(정성 5 + 지표·실거래 6 + 익명 조회 1)을 생성하고 backend/data/knowledge.json, policies.json, policy-history.json을 반영합니다. 먼저 수동 생성하려면 database/schema.sql을 Supabase SQL Editor에서 실행할 수 있습니다. 로그인·다운로드 기록은 별도 `003_activity_logs.sql`로 만듭니다. 익명 조회 테이블의 수동 SQL은 `004_usage_events.sql`입니다.
+4. 서비스를 재시작합니다. DB 소유자 권한으로 ORM 테이블(정성 5 + 지표·실거래 6 + 익명 조회 1 + AI 문장 보관 1)을 생성하고 backend/data/knowledge.json, policies.json, policy-history.json, policy-ledger.json, zones.json을 반영합니다. 먼저 수동 생성하려면 database/schema.sql을 Supabase SQL Editor에서 실행할 수 있습니다. 로그인·다운로드 기록은 별도 `003_activity_logs.sql`로 만듭니다. 익명 조회 테이블의 수동 SQL은 `004_usage_events.sql`, 챗봇 검색 테이블은 `005_rag_chunks.sql`, AI 문장 보관 테이블은 `006_ai_outputs.sql`입니다.
 5. /policies, /policies/monitor, /policies/history의 storage.type=postgresql, storage.available=true를 확인합니다. CLI 또는 관리자 API를 한 번 실행해 실제 정책 후보를 저장합니다.
 
 서버는 psycopg 3로 TLS 연결합니다. 브라우저에서 Supabase 익명 REST 테이블 접근을 사용하지 않고 RLS를 켭니다. FastAPI의 DB 소유자 연결로 읽고 씁니다. 별도 제한된 DB 역할을 쓰면 팀원이 테이블 권한과 RLS 정책을 설정해야 합니다.
@@ -66,21 +68,32 @@ python -m app.collect_policies --export data/policy-monitor.snapshot.json
 | indicator_series_values | (계열, 지역, 시점) 별 값. 빈칸은 저장하지 않음 | 적재 시 계열별로 지우고 다시 넣음. Open API 수집값은 바뀐 칸만 고치고 새 시점은 이어붙임 |
 | rtms_progress | 국토부 실거래(V006·V007) 시군구·월별 건수와 마지막 조회 시각. 건별 원자료는 저장하지 않음 | API 서버 `POST /indicators/rtms/collect` (GitHub Actions 가 매일 시작, 호출 한도 안에서 최근 6개월) · 로컬은 `python scripts/collect_rtms.py` |
 
+## AI 기능 테이블
+
+| 테이블 | 저장 내용 | 갱신 |
+|---|---|---|
+| ai_outputs | 검증을 통과한 AI 문장(지역 브리핑·보고서 요약·정책 브리핑·시장 특이점 요약). 열쇠는 `종류:대상:자료 지문:모델:프롬프트 판` | 화면이 처음 요청할 때 또는 `python scripts/warm_ai.py`. 자료·모델·프롬프트가 바뀌면 새로 쓰고 같은 대상의 옛 줄은 지움 |
+| rag_chunks | 챗봇이 검색하는 자료의 조각과 임베딩(768차원). pgvector 가 있으면 `vector`, 없으면 서버가 계산 | `python -m app.rag_sync` 또는 `POST /ai/rag/sync`(관리자 토큰). 내용이 바뀐 조각만 다시 임베딩 |
+
+- `ai_outputs`에는 사용자의 질문이나 개인정보를 넣지 않습니다. 규칙으로 만든 대체 문장도 넣지 않습니다(모델이 돌아오면 다시 쓰도록). DB에 닿지 않으면 보관을 건너뛰고 평소대로 모델을 부릅니다.
+- 두 테이블 모두 행 수준 보안을 켭니다. `ai_outputs`는 다른 ORM 테이블과 함께 시작할 때, `rag_chunks`는 색인 코드가 준비합니다. 수동 SQL과 설명은 `migrations/005_rag_chunks.sql`, `006_ai_outputs.sql`에 있습니다.
+- 문장을 모두 다시 쓰게 하려면 `DELETE FROM ai_outputs;` 뒤에 `scripts/warm_ai.py`를 실행합니다. 모델·프롬프트·검증 기록은 [docs/ai-log.md](../docs/ai-log.md)에 있습니다.
+
 ## 테이블과 콘텐츠 관리
 
 | 테이블 | 저장 내용 | 갱신 |
 |---|---|---|
-| content_snapshots | 기초 자료, 검증 정책, 정책 히스토리 JSON 및 해시 | 시작 시 Git JSON과 동기화 |
+| content_snapshots | 기초 자료, 검증 정책, 정책 히스토리, 정책 원장, 규제지역 이력 JSON 및 해시 | 시작 시 Git JSON과 동기화 |
 | policy_source_states | 시도·성공 시각, 상태, 오류, 마지막 성공의 후보 수 | 기관별 수집 후 |
 | policy_documents | URL별 최신 제목·발표일·RSS 발췌·키워드·관측 시각 | URL 중복 없이 최신 내용 |
 | policy_document_versions | 수집 내용의 버전 및 해시 | 변경 시 이력 추가 |
 | policy_briefs | 문서별 자동 요약 JSON, 원문 해시, 생성·시도·성공 시각, 상태 | 6시간 수집 후 원문 변경분 갱신 |
 
-관계: policy_documents 한 건에 policy_document_versions 여러 건, policy_briefs 최대 한 건이 연결됩니다(document_id 외래키). source_id는 코드에 정의한 기관 ID와 policy_source_states.id에 대응하며, 원문 URL은 유일합니다. content_snapshots의 knowledge/policies/policy-history는 검토 JSON이며 policy-briefs-state는 최근 자동 요약 실행 결과입니다. 후자는 시작 시 덮어쓰지 않습니다.
+관계: policy_documents 한 건에 policy_document_versions 여러 건, policy_briefs 최대 한 건이 연결됩니다(document_id 외래키). source_id는 코드에 정의한 기관 ID와 policy_source_states.id에 대응하며, 원문 URL은 유일합니다. content_snapshots의 knowledge/policies/policy-history/policy-ledger/zones는 검토 JSON이며 policy-briefs-state는 최근 자동 요약 실행 결과입니다. 후자는 시작 시 덮어쓰지 않습니다.
 
 ORM은 backend/app/db/models.py, 대응 SQL은 database/schema.sql입니다. 앱 시작 시 없는 테이블만 생성합니다. 이후 컬럼·제약을 바꾸면 별도 마이그레이션을 작성해야 합니다.
 
-검증 콘텐츠 원본은 frontend/data/knowledge.json, policies.json, policy-history.json, Render 복사본은 backend/data/입니다. 수정할 때 함께 동기화합니다. DB에서 검증 JSON을 직접 고치면 다음 배포 시 Git 버전으로 덮어쓰므로 Git에서 리뷰하고 수정합니다. 수집 후보는 검증한 정책 요약이나 히스토리에 자동으로 합치지 않습니다.
+검증 콘텐츠 원본은 frontend/data/knowledge.json, policies.json, policy-history.json, Render 복사본은 backend/data/입니다. 수정할 때 함께 동기화합니다. 정책 원장(policy-ledger.json)과 규제지역 이력(zones.json)은 backend/data/에만 있으며, 5주차 프로토타입의 화면에서 `scripts/extract_w5_data.py`로 옮긴 것입니다(`--check`로 파일이 스크립트 결과와 같은지 확인). DB에서 검증 JSON을 직접 고치면 다음 배포 시 Git 버전으로 덮어쓰므로 Git에서 리뷰하고 수정합니다. 수집 후보는 검증한 정책 요약이나 히스토리에 자동으로 합치지 않습니다.
 
 정책 히스토리는 2016-10-05~2026-10-05의 주요 전환점을 공식 발표에서 선정한 연표입니다. `eras`는 흐름을 설명하는 편집상 구간이고 `events`는 발표일·변화 내용·당시 맥락·시행시점 유의사항·출처를 담습니다. 전체 정책의 완전한 목록이나 현재 적용 규정 목록은 아닙니다. 기존 content_snapshots의 JSON 필드를 사용하므로 새 테이블이나 별도 마이그레이션은 필요하지 않습니다. GET은 DB에서 읽기만 하며 장애 시 검토 파일을 반환하고 storage.available=false로 표시합니다.
 

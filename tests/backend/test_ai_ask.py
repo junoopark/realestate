@@ -14,6 +14,7 @@ from app.services.content_store import read_seed
 
 DIM = 768
 REAL_INDICATOR_SOURCE = ask._indicator_source   # 아래 isolated() 가 가짜로 바꾸기 전의 실제 함수
+REAL_FORECAST_SOURCE = ask._forecast_source
 
 
 def fake_embed(texts, kind, titles=None):
@@ -49,6 +50,8 @@ def isolated(monkeypatch):
     monkeypatch.setattr(llm, "embed", fake_embed)
     monkeypatch.setattr(llm, "ask_json", lambda *a, **k: pytest.fail("LLM must not be called here"))
     monkeypatch.setattr(ask, "_indicator_source", lambda region: None)
+    monkeypatch.setattr(ask.forecast, "get_forecast", lambda: pytest.fail("network must not be used"))
+    monkeypatch.setattr(ask, "_forecast_source", lambda region: None)
     monkeypatch.setattr(ask, "MIN_SCORE", 0.3)   # 가짜 임베딩의 유사도 범위에 맞춘 문턱
     ask._answers.clear()
     ask.per_client.calls.clear()
@@ -177,6 +180,10 @@ def test_numbers_are_compared_by_value():
     ("한도는 6억 원입니다.", [], "번호"),
     ("한도가 6억 원이니 지금 사는 것이 좋습니다.", [1], "권유"),
     ("한도는 6억 원이고 집값은 더 오를 것으로 보입니다.", [1], "권유"),
+    ("한도는 6억 원이며 https://example.com 에서 신청합니다.", [1], "웹 주소"),       # 질문이 끼워 넣게 한 주소
+    ("한도는 6억 원이며 자세한 내용은 www.example.kr 에 있습니다.", [1], "웹 주소"),
+    ("한도는 6억 원이며 example.com에서 신청합니다.", [1], "웹 주소"),
+    ("대출이자 중 1.8% 초과분을 지원합니다.", [2], None),                            # 소수점은 주소가 아니다
 ])
 def test_check_answer(text, cited, expected):
     problems = ask.check_answer([S(text, *cited)], SOURCES)
@@ -235,6 +242,31 @@ def test_advice_and_forecast_questions_do_not_reach_the_model(local_database, mo
     assert forecast["links"][0] == {"label": "부산 지역 브리핑 보기", "to": "/region?region=부산"}
     assert ask.answer("집값 전망 알려줘")["links"][0]["to"] == "/region"
     assert ask.find_region("분당 아파트") == "경기" and ask.find_region("대책 내용") is None
+
+
+def test_forecast_questions_show_the_model_result_not_a_model_written_outlook(local_database, monkeypatch):
+    monkeypatch.setattr(llm, "embed", lambda *a, **k: pytest.fail("no retrieval for these questions"))
+    monkeypatch.setattr(ask, "_indicator_source", lambda region: dict(INDICATOR))
+    monkeypatch.setattr(ask, "_forecast_source", REAL_FORECAST_SOURCE)
+    result = {"base_period": "2026-10", "target_period": "2027-01", "regions": [
+        {"region": "서울", "published": True, "reason": None, "now": 103.9, "point": 106.0, "change_pct": 2.0, "lo": 105.7, "hi": 106.8},
+        {"region": "세종", "published": False, "reason": "검증 기간에 직전 값 유지보다 오차가 작지 않았습니다.", "now": 101.5, "point": None, "change_pct": None, "lo": None, "hi": None}]}
+    monkeypatch.setattr(ask.forecast, "get_forecast", lambda: result)
+    seoul = ask.answer("서울 월세 앞으로 오를까?")
+    assert seoul["kind"] == "forecast" and seoul["attempts"] == 0 and [source["kind"] for source in seoul["sources"]] == ["indicator", "forecast"]
+    assert seoul["sentences"][0] == {"text": INDICATOR["sentences"][0]["text"], "sources": [1]}
+    assert seoul["sentences"][1] == {"text": "예측 모델이 계산한 서울 월세통합가격지수의 2027년 1월 값은 106.0이고, 80% 범위는 105.7~106.8입니다.", "sources": [2]}
+    assert "+2.0%" in seoul["sentences"][2]["text"] and "확정된 전망이 아닙니다" in seoul["sentences"][2]["text"]
+    assert seoul["sources"][1]["link"] == "/forecast?region=서울" and all(source["cited"] for source in seoul["sources"])
+    assert {"label": "예측 지표 보기", "to": "/forecast?region=서울"} in seoul["links"]
+    sejong = ask.answer("세종 월세 전망 알려줘")
+    assert sejong["sentences"][-1]["text"] == "세종의 월세 예측은 공개하지 않습니다. 검증 기간에 직전 값 유지보다 오차가 작지 않았습니다."
+    # 예측을 받지 못하면 그 근거만 빠지고, 지금까지의 숫자는 그대로 보여 준다.
+    def down():
+        raise ask.forecast.UpstreamError("지표 API")
+    monkeypatch.setattr(ask.forecast, "get_forecast", down)
+    ask._answers.clear()
+    assert [source["kind"] for source in ask.answer("서울 월세 앞으로 오를까?")["sources"]] == ["indicator"]
 
 
 def test_region_and_market_words_add_indicator_facts_as_a_source(indexed, monkeypatch):

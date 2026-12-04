@@ -191,3 +191,19 @@ class UsageEvent(Base):
         Index("ix_usage_events_time", "occurred_at"),
         Index("ix_usage_events_event_target_time", "event", "target", "occurred_at"),
     )
+
+
+# ── AI 기능: 검증을 통과한 문장 보관 ──
+
+
+class AiOutput(Base):
+    """검증을 통과한 AI 문장. 같은 자료에는 모델을 다시 부르지 않고 이 값을 돌려준다 (서버가 재시작돼도 남는다).
+
+    key 는 '종류:대상:자료 지문', scope 는 '종류:대상'이다. 자료가 바뀌면 지문이 달라져 새로 쓰고, 같은 scope 의 옛 줄은 지운다.
+    사용자의 질문이나 개인정보는 여기에 넣지 않는다.
+    """
+    __tablename__ = "ai_outputs"
+    key: Mapped[str] = mapped_column(String(160), primary_key=True)
+    scope: Mapped[str] = mapped_column(String(80), index=True)
+    payload: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[str] = mapped_column(String(40))

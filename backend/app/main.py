@@ -1,5 +1,6 @@
 import os
 import logging
+import threading
 from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
@@ -12,6 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 
 from app.routers import ai, indicators, qualitative, usage
+from app.routers import forecast
 from app.services.content_store import initialize_storage
 
 
@@ -30,7 +32,20 @@ async def lifespan(app):
         rag_store.ensure_schema()
     except Exception:
         logging.getLogger(__name__).error("RAG store unavailable; /ai/ask will answer 503.")
+    if os.getenv("AI_WARMUP", "").strip() == "1":
+        # 시장 훑어보기와 예측은 처음 계산할 때 지표 묶음(약 1MB)을 받느라 몇 초가 걸린다. 서버가 깨어날 때 미리 해 두면
+        # 첫 방문자가 기다리지 않는다. 실패해도 서버는 그대로 뜨고, 요청이 오면 그때 다시 계산한다.
+        threading.Thread(target=_warm_up, name="ai-warmup", daemon=True).start()
     yield
+
+
+def _warm_up():
+    from app.services import forecast as forecast_service, market_scan
+    for work in (market_scan.load_scan, forecast_service.get_forecast):
+        try:
+            work()
+        except Exception:
+            logging.getLogger(__name__).warning("AI warm-up skipped: %s", work.__name__)
 
 
 app = FastAPI(
@@ -83,6 +98,7 @@ app.include_router(indicators.router)
 app.include_router(qualitative.router)
 app.include_router(usage.router)
 app.include_router(ai.router)
+app.include_router(forecast.router)
 
 
 @app.get("/")

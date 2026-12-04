@@ -60,7 +60,7 @@ def initialize_storage():
             measurement = {"started_at": utc_now(), "version": 1}
             session.add(ContentSnapshot(key="usage-measurement", content=measurement,
                                         content_hash=digest(measurement), updated_at=measurement["started_at"]))
-        for key in ("knowledge", "policies", "policy-history"):
+        for key in ("knowledge", "policies", "policy-history", "policy-ledger", "zones"):
             value = read_seed(key)
             if value is None:
                 continue

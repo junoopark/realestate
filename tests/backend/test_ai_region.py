@@ -132,6 +132,7 @@ def test_rule_sentences_always_pass_the_check(region, months):
     ("미분양 주택은 1년 전 1,000호에서 1,234호로 줄었습니다.", ["F10"], "반대"),
     ("변화율은 +3.0%로, 앞으로도 오를 전망입니다.", ["F2"], "전망"),
     ("변화율은 +3.0%입니다. 지금 매수를 권합니다.", ["F2"], "매수"),
+    ("변화율은 +3.0%이고 매매수급동향도 함께 봅니다.", ["F2"], None),                    # 지표 이름 속의 '매수'는 권유가 아니다
     ("변화율은 +3.0%입니다.", ["F99"], "번호"),
     ("변화율은 +3.0%입니다.", [], "번호"),
 ])
@@ -142,6 +143,32 @@ def test_check_catches_wrong_numbers_signs_comparisons_and_advice(text, cited, e
         assert problems == []
     else:
         assert len(problems) == 1 and expected in problems[0]
+
+
+@pytest.mark.parametrize("text,expected", [
+    # 광주의 미분양은 2026년 9월, 전세가율은 2026년 12월 기준이다. 한 시점으로 묶으면 전세가율이 9월 값으로 읽힌다.
+    ("미분양 주택은 2026년 9월 기준 900호이고 아파트 전세가율은 100.0%입니다.", "F8의 기준 시점(2026년 12월)"),
+    ("2026년 12월 기준 아파트 전세가율은 100.0%이고 미분양 주택은 900호입니다.", "F10의 기준 시점(2026년 9월)"),
+    ("미분양 주택은 2026년 9월 기준 900호이고 아파트 전세가율은 2026년 12월 기준 100.0%입니다.", None),
+    ("아파트 전세가율은 2026년 12월 기준 100.0%이고, 9월 미분양 주택은 900호입니다.", None),    # 연도는 한 번만 적어도 된다
+    ("미분양 주택은 900호이고 아파트 전세가율은 100.0%입니다.", None),                          # 시점을 적지 않으면 묶은 것이 아니다
+])
+def test_check_catches_one_date_covering_facts_from_different_months(text, expected):
+    facts = rb.region_facts("광주", 3, metrics())["facts"]
+    problems = rb.check([S(text, "F10", "F8"), S("광주의 월세통합가격지수는 2026년 12월 기준 100.0입니다.", "F1")], facts)
+    if expected is None:
+        assert problems == []
+    else:
+        assert len(problems) == 1 and expected in problems[0]
+
+
+def test_numbers_ignore_commas_and_leading_zeros_but_keep_decimals():
+    assert rb._numbers("2026-09-21, 1,088호, 0.6%, 100.00") == {"2026", "9", "21", "1088", "0.6", "100.00"}
+
+
+def test_periods_ignore_spans_and_bare_years():
+    assert rb._periods("2017년 이후 가장 높은 수준이고 최근 3개월 동안, 1년 전 값은") == set()
+    assert rb._periods("2026년 7월 5일 기준, 2026년 10월 기준") == {(2026, 7), (2026, 10)}
 
 
 def test_check_limits_sentence_count():

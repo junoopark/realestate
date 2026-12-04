@@ -5,14 +5,18 @@
 부르는 쪽은 규칙으로 만든 문장으로 대신한다.
 """
 
+import logging
 import os
 import time
 from functools import lru_cache
 
-from openai import OpenAI, OpenAIError, RateLimitError
+from openai import InternalServerError, OpenAI, OpenAIError, RateLimitError
 from pydantic import BaseModel, ValidationError
 
+logger = logging.getLogger(__name__)
+
 TIMEOUT_SECONDS = 20.0
+SERVER_ERROR_PAUSE = 0.8   # 모델 서버의 일시 오류(5xx) 뒤 한 번 다시 부르기 전에 쉬는 초
 
 
 class LLMError(Exception):
@@ -20,6 +24,7 @@ class LLMError(Exception):
 
     retry=True 는 다시 요청하면 나아질 수 있는 실패(형식 오류·잘림)다. 연결 실패·시간 초과는 False 로 두어
     사용자를 두 번 기다리게 하지 않는다. rate_limited=True 는 요청 한도에 걸린 것으로, 잠시 기다리면 풀린다.
+    모델 서버의 일시 오류(5xx)는 이 예외가 되기 전에 _create 가 한 번 다시 부른다.
     """
 
     def __init__(self, message: str, *, retry: bool = False, rate_limited: bool = False):
@@ -71,6 +76,21 @@ def _client() -> OpenAI:
                   timeout=TIMEOUT_SECONDS, max_retries=0)
 
 
+def _create(**request):
+    """문장 작성 요청 한 번. 모델 서버의 일시 오류(5xx)면 잠깐 쉬고 한 번만 다시 부른다.
+
+    2026-12-03 에 지역 브리핑 51건 가운데 3건, 보고서 요약 17건 가운데 1건이 InternalServerError 로 실패했다. 브리핑 3건은 0.6~2.0초 만에
+    실패로 돌아왔다. 기다린 시간이 짧으므로 한 번 더 부르는 편이 규칙 문장으로 대신하는 것보다 낫다. 요청 한도(429)·시간 초과·연결 실패는
+    다시 불러도 바로 나아지지 않거나 사용자를 오래 기다리게 하므로 다시 부르지 않는다.
+    """
+    try:
+        return _client().chat.completions.create(**request)
+    except InternalServerError:
+        logger.warning("model server error (5xx); retrying once")
+        time.sleep(SERVER_ERROR_PAUSE)
+        return _client().chat.completions.create(**request)
+
+
 def ask_json(messages: list[dict], schema: type[BaseModel], *, max_tokens: int = 700, temperature: float = 0.2):
     """결과 스키마를 요청에 넣어 보내고, 받은 JSON 을 같은 스키마로 검사한다. (결과 객체, 사용 기록)을 돌려준다."""
     if not configured():
@@ -78,7 +98,7 @@ def ask_json(messages: list[dict], schema: type[BaseModel], *, max_tokens: int =
     effort = os.getenv("LLM_REASONING", "").strip()
     started = time.monotonic()
     try:
-        response = _client().chat.completions.create(
+        response = _create(
             model=model_name(), temperature=temperature, max_tokens=max_tokens,
             response_format={"type": "json_schema", "json_schema": {"name": schema.__name__, "schema": schema.model_json_schema()}},
             messages=messages,

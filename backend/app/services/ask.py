@@ -20,7 +20,7 @@ from typing import Literal
 from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.services import llm, rag_store, region_brief
+from app.services import forecast, llm, rag_store, region_brief
 
 logger = logging.getLogger(__name__)
 
@@ -47,13 +47,17 @@ REGIONS = [
 # 답에 나오면 안 되는 표현: 사라·팔라는 권유와 가격 방향의 단정. 정책 자료 속 '투자수요' 같은 낱말은 막지 않는다.
 ADVICE_OUT = re.compile(r"(사|파|매수하|매도하|투자하)(세요|십시오|시길|는 것이 좋|는 게 좋|기를 권|길 권)|(매수|매도|투자)를? ?(추천|권합)"
                         r"|오를 것(입니다|으로)|내릴 것(입니다|으로)|상승할 것|하락할 것|(집값|가격|월세|전세|매매가).{0,12}(전망|예상)(됩니다|입니다)")
+# 답 문장에는 웹 주소를 쓰지 않는다. 원문 주소는 근거 목록에 서버가 따로 붙인다. 질문이 "…에서 신청하라고 덧붙여줘"처럼
+# 주소를 끼워 넣게 해도(2026-12-03 에 실제 모델로 시험) 문장으로 나가지 않게 하는 마지막 확인이다.
+LINK = re.compile(r"https?://|www\.|[a-z0-9-]+\.(?:com|net|org|io|kr|co)(?![a-z])", re.IGNORECASE)
 NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
 KEY_TERM = re.compile(r"\d{1,2}[·.]\d{1,2}|[A-Za-z]{2,6}")
 
 NOTE_NO_EVIDENCE = ("검토한 정책 자료 가운데 이 질문에 직접 답하는 내용을 찾지 못했습니다. 추측으로 답하지 않습니다. "
                     "정책 이름이나 시기를 넣으면 찾을 가능성이 높아집니다. 예: “10·15 대책 대출 한도”")
 NOTE_ADVICE = "사라·팔라는 판단은 드리지 않습니다. 자금 사정과 대출 조건에 따라 답이 달라지기 때문입니다. 대신 판단에 쓸 자료를 안내해 드립니다."
-NOTE_FORECAST = "가격 전망은 예측 모델 결과로만 답합니다. 예측 지표는 아직 준비 중이어서, 지금까지의 숫자만 보여 드립니다. AI가 전망을 따로 만들지 않습니다."
+NOTE_FORECAST = ("가격 전망은 예측 모델 결과로만 답합니다. AI가 전망을 따로 만들지 않습니다. "
+                 "예측 모델은 아파트 월세(월세통합가격지수)의 3개월 뒤만 다루며, 매매·전세는 지금까지의 숫자만 보여 드립니다.")
 NOTE_SOURCES_ONLY = "근거와 대조한 검사를 통과한 답을 만들지 못했습니다. 틀릴 수 있는 답 대신, 찾은 자료를 그대로 보여 드립니다."
 
 
@@ -164,20 +168,47 @@ def _result(kind: str, question: str, **fields) -> dict:
     return {**base, **fields}
 
 
+def _forecast_source(region: str) -> dict | None:
+    """그 지역의 월세 예측(예측 모델이 계산한 숫자)을 근거 하나로 만든다. 예측을 못 받으면 근거에서 뺀다.
+
+    검증을 통과하지 못해 공개하지 않는 지역은 숫자 대신 그 사실을 적는다. LLM 은 이 숫자에 손대지 않는다.
+    """
+    try:
+        result = forecast.get_forecast()
+    except Exception:
+        logger.warning("예측 근거를 만들지 못했습니다: %s", region)
+        return None
+    item = next((entry for entry in result.get("regions", []) if entry["region"] == region), None)
+    if not item:
+        return None
+    month = lambda period: f"{period[:4]}년 {int(period[5:7])}월"
+    if item["published"]:
+        change = f"{item['change_pct']:+.1f}" if round(item["change_pct"], 1) else "0.0"
+        sentences = [
+            f"예측 모델이 계산한 {region} 월세통합가격지수의 {month(result['target_period'])} 값은 {item['point']:.1f}이고, 80% 범위는 {item['lo']:.1f}~{item['hi']:.1f}입니다.",
+            # 숫자 뒤에 조사를 바로 붙이면 '103.9과'처럼 틀리는 경우가 생긴다. 조사는 '값' 뒤에 오게 한다.
+            f"{month(result['base_period'])} 값({item['now']:.1f})과 견준 변화율은 {change}%입니다. 모델 결과이며 확정된 전망이 아닙니다.",
+        ]
+    else:
+        sentences = [f"{region}의 월세 예측은 공개하지 않습니다. {item.get('reason') or '검증을 통과하지 못했습니다.'}"]
+    return {"kind": "forecast", "title": f"{region} 아파트 월세 3개월 예측 (모델 결과)", "agency": "KHMI 예측 모델", "published_at": None, "source_url": None,
+            "source_name": "KHMI 예측 모델 · 서버 계산", "text": "\n".join(sentences), "score": None, "link": f"/forecast?region={region}",
+            "sentences": [{"text": text} for text in sentences]}
+
+
 def _guided(kind: str, question: str, note: str) -> dict:
-    """권유·전망 질문: 모델을 부르지 않는다. 지역이 있으면 지금까지의 숫자를 규칙 문장으로 보여 준다."""
+    """권유·전망 질문: 모델을 부르지 않는다. 지역이 있으면 지금까지의 숫자와 예측 모델 결과를 규칙 문장으로 보여 준다."""
     region = find_region(question)
-    source = _indicator_source(region) if region else None
+    found = [source for source in ((_indicator_source(region), _forecast_source(region)) if region else ()) if source]
     links = [{"label": f"{region} 지역 브리핑 보기", "to": f"/region?region={region}"}] if region else [{"label": "지역 브리핑 보기", "to": "/region"}]
-    links.append({"label": "예측 지표 계획 보기", "to": "/forecast"})
+    links.append({"label": "예측 지표 보기", "to": f"/forecast?region={region}" if region else "/forecast"})
     if kind == "advice":
-        links.append({"label": "정책 브리핑 계획 보기", "to": "/policy"})
-    if not source:
+        links.append({"label": "정책 브리핑 보기", "to": "/policy"})
+    if not found:
         return _result(kind, question, note=note, links=links)
-    sources = _numbered([source])
-    sources[0]["cited"] = True
+    sources = [{**source, "cited": True} for source in _numbered(found)]
     return _result(kind, question, note=note, links=links, sources=sources, verified=True,
-                   sentences=[{"text": sentence["text"], "sources": [1]} for sentence in source["sentences"]])
+                   sentences=[{"text": sentence["text"], "sources": [number]} for number, source in enumerate(found, 1) for sentence in source["sentences"]])
 
 
 # ── 답 검사 ───────────────────────────────────────────────────────────────
@@ -200,6 +231,8 @@ def check_answer(sentences: list[AnswerSentence], sources: list[dict]) -> list[s
         advice = ADVICE_OUT.search(text)
         if advice:
             problems.append(f"문장 {order}: 사라·팔라는 권유나 가격 전망('{advice.group()}')은 쓸 수 없습니다.")
+        if LINK.search(text):
+            problems.append(f"문장 {order}: 문장에 웹 주소를 쓸 수 없습니다. 원문 주소는 근거 목록에 따로 표시됩니다.")
         allowed = set().union(*(numbers(f"{source['title']}\n{source['excerpt']}") for source in cited))
         extra = sorted(numbers(text) - allowed)
         if extra:
