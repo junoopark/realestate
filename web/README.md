@@ -99,12 +99,15 @@ npm run build    # 타입 검사 + 빌드 (dist/)
 
 ## 배포 (Vercel)
 
-지금 운영 중인 Vercel 프로젝트는 `frontend/`(빌드 없는 정적 화면)를 내보낸다. 이 앱으로 바꾸려면 프로젝트 설정을 한 번 고친다.
+운영 중인 Vercel 프로젝트의 Root Directory 는 `frontend` 다. 그 설정을 바꾸지 않아도 이 앱이 배포되도록 `frontend/vercel.json` 에 빌드 명령을 넣었다(2026-12-04).
 
-| 설정 | 값 |
+| `frontend/vercel.json` | 값 |
 |---|---|
-| Root Directory | `web` |
-| Framework Preset | Vite (Build `npm run build`, Output `dist`) |
-| Include files outside of the Root Directory | 켬 (빌드 때 `../frontend` 를 `/classic` 으로 복사한다. 꺼져 있으면 이전 화면만 빠진다) |
+| installCommand | `cd ../web && npm ci` |
+| buildCommand | `web` 을 빌드해 결과를 `frontend/.vercel-web` 으로 복사 |
+| outputDirectory | `.vercel-web` |
+| redirects · rewrites | 이전 주소 넘김, `/api` → 서버, 그 밖의 주소 → `index.html` |
 
-서버 주소와 캐시 규칙은 `web/vercel.json` 에 있다. 서버(Render)에는 `LLM_API_KEY` 등 `backend/.env.example` 의 값이 환경변수로 있어야 AI 문장과 챗봇이 동작한다.
+프로젝트의 "Include files outside of the Root Directory"가 켜져 있어야 한다(기본값). 나중에 Root Directory 를 `web` 으로 바꾸면(Framework Vite, Build `npm run build`, Output `dist`) `web/vercel.json` 이 쓰인다. 두 파일의 redirects·rewrites 는 같게 둔다.
+
+서버 주소와 캐시 규칙은 두 `vercel.json` 에 있다. 서버(Render)에는 `LLM_API_KEY` 등 `backend/.env.example` 의 값이 환경변수로 있어야 AI 문장과 챗봇이 동작한다.

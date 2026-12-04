@@ -16,3 +16,6 @@ Thumbs.db
 tmp/
 .pytest_cache/
 pytest-cache-files-*/
+
+# Vercel 이 React 앱(web/)의 빌드 결과를 내보내는 폴더 (frontend/vercel.json)
+frontend/.vercel-web/
