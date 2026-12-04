@@ -24,6 +24,7 @@ import requests
 
 from app.services import cache
 from app.services.regions import SIDO
+from app.services.trend import trend_word
 
 logger = logging.getLogger(__name__)
 
@@ -463,7 +464,8 @@ def compute(metrics: dict[str, dict]) -> dict:
         regions.append({
             "region": name, "published": reason is None, "reason": reason, "now": _round(now, 1),
             "point": path[-1]["point"], "change_pct": change, "lo": path[-1]["lo"], "hi": path[-1]["hi"],
-            "confidence": confidence_of(skill) if reason is None else None, "alert": alert_of(change), "path": path,
+            "confidence": confidence_of(skill) if reason is None else None, "alert": alert_of(change),
+            "word": trend_word(change, HEADLINE) if change is not None else None, "path": path,
             "history": {"periods": months[-HISTORY:], "values": [_round(value, 1) for value in panel.index[row, -HISTORY:]]},
             "backtest": {"mae": _round(stats["mae"], 4), "baseline_mae": _round(stats["baseline_mae"], 4), "skill": skill,
                          "coverage80": _round(hits[row] / counts[row], 3) if counts[row] else None, "n": stats["n"]},

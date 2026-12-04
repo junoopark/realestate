@@ -120,7 +120,7 @@ class UsageReceiptOut(BaseModel):
 # ── AI 기능 (/ai) ─────────────────────────────────────────────────────────
 
 class RegionHeadlineOut(BaseModel):
-    word: str = Field(description="코드가 규칙으로 정한 한 낱말 평가: 큰 폭 상승 · 상승 · 보합 · 하락")
+    word: str = Field(description="코드가 월평균 변화율로 정한 한 낱말 평가: 큰 폭 상승 · 상승 · 완만한 상승 · 보합 · 완만한 하락 · 하락 · 큰 폭 하락")
     now: str = Field(description="월세통합가격지수 현재 값")
     change: str = Field(description="최근 N개월 변화율 (예: '+2.1%')")
     direction: int = Field(description="변화율의 부호: 1 · 0 · -1")
@@ -344,6 +344,7 @@ class ForecastRegionOut(BaseModel):
     hi: float | None = Field(default=None, description="80% 범위의 위 끝")
     confidence: Literal["높음", "보통", "낮음"] | None = None
     alert: Literal["up", "mid", "down"] | None = Field(default=None, description="up 급등 경계 · mid 보통 · down 급락 경계")
+    word: str | None = Field(default=None, description="예측 변화율을 월평균으로 읽은 한 낱말(동향 평가와 같은 눈금): 큰 폭 상승 … 큰 폭 하락")
     path: list[ForecastPathOut] = Field(description="1 · 2 · 3개월 뒤. 공개하지 않는 지역은 달만 있고 값은 null")
     history: ForecastHistoryOut
     backtest: ForecastBacktestOut

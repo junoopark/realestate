@@ -1,8 +1,9 @@
-// 시장 특이점. 지역 × 지표에서 평소 범위를 벗어난 값을 한 화면에 모은다 (정책 담당자의 첫 화면).
+// 부동산 데이터 › 시장 특이점. 지역 × 지표에서 평소 범위를 벗어난 값을 한 화면에 모은다.
 // '평소'는 그 지역·그 지표의 2016년 이후 값들이다. 좋고 나쁨이나 방향의 판단이 아니며, 원인도 말하지 않는다.
 // 목록과 열지도는 서버 코드가 만들고(/ai/signals), 맨 위 요약 세 문장만 AI 가 쓴다(/ai/signals/brief, 검증 후 제공).
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { SubNav } from '../components/Layout'
 import { Sparkline } from '../components/LineChart'
 import { Empty, ErrorBox, Loading } from '../components/States'
 import { fetchSignals, fetchSignalsBrief, type Signal, type Signals as SignalsData, type SignalsBrief } from '../lib/api'
@@ -109,8 +110,8 @@ function SignalCard({ signal, driverName, on }: { signal: Signal; driverName: st
         </p>
         <p>{signal.sentence}</p>
         <p className="source-links" style={{ marginTop: 4 }}>
-          {signal.region !== '전국' && <Link to={`/region?region=${encodeURIComponent(signal.region)}`}>{signal.region} 지역 브리핑 →</Link>}
-          <Link to={`/dashboard/${DRIVER_PATH[signal.driver] ?? ''}#card-${signal.var}`}>지표 대시보드에서 전체 흐름 →</Link>
+          {signal.region !== '전국' && <Link to={`/region?region=${encodeURIComponent(signal.region)}`}>{signal.region} 지역별 동향 →</Link>}
+          <Link to={`/dashboard/${DRIVER_PATH[signal.driver] ?? ''}#card-${signal.var}`}>대시보드에서 전체 흐름 →</Link>
         </p>
       </div>
       <Sparkline values={signal.history.values} color="var(--series-1)" label={`${signal.region} ${signal.label} 최근 5년 흐름`} />
@@ -142,9 +143,10 @@ export function Signals() {
             <h1>시장 특이점</h1>
             <p>지역과 지표마다 2016년 이후의 값들과 견주어, 지금 값이 평소 범위를 벗어난 곳을 찾습니다. 평소와 다르다는 뜻이며 좋다·나쁘다의 판단이 아닙니다.</p>
           </div>
-          <Link to="/policy" className="button">정책 브리핑에서 대책 점검 →</Link>
+          <Link to="/policy" className="button">정책 기조와 대책에서 점검 →</Link>
         </div>
       </div>
+      <SubNav of="data" />
       <div className="wrap section stack">
         {signals.status === 'loading' && <div className="card"><Loading label="17개 시도 × 17개 지표를 지난 값들과 견주고 있습니다…" lines={6} /></div>}
         {signals.status === 'error' && <div className="card"><ErrorBox message={signals.message ?? ''} onRetry={signals.reload} /></div>}

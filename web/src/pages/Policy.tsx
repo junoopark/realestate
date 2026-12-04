@@ -1,4 +1,4 @@
-// 정책 브리핑 › 정책 기조와 대책. 정책 기조 지수, 분야별 흐름, 대책별 브리핑과 점검 지표를 한 화면에 둔다.
+// 부동산 정책 › 정책 기조와 대책. 정책 기조 지수, 분야별 흐름, 대책별 브리핑과 점검 지표를 한 화면에 둔다.
 // 자료는 팀이 공식 발표를 읽고 정리한 정책 원장(/policies/ledger)이다. 대책별 세 문장 브리핑만 AI 가 쓰고(원장을 근거로, 검증 후 제공),
 // 정책이 옳은지·효과가 있었는지는 평가하지 않는다. '발표 뒤 지표'는 같은 기간을 나란히 놓은 것이며 정책의 효과를 뜻하지 않는다.
 import { useState } from 'react'
@@ -225,7 +225,7 @@ function PolicyDetail({ policy, ledger, bundle, zones }: { policy: LedgerPolicy;
         ))}
       </section>
       <p className="row no-print">
-        <Link to={`/ask?q=${encodeURIComponent(policy.ask)}`} className="button primary">AI 챗봇에 묻기: {policy.ask}</Link>
+        <Link to={`/ask?q=${encodeURIComponent(policy.ask)}`} className="button primary">KHMI에게 묻기: {policy.ask}</Link>
         {policy.zone && <Link to="/policy/zones" className="button">규제지역 지도에서 보기 →</Link>}
       </p>
     </article>
@@ -309,13 +309,13 @@ export function Policy() {
       <div className="page-head">
         <div className="wrap">
           <div>
-            <h1>정책 브리핑 <small>with AI</small></h1>
+            <h1>정책 기조와 대책 <small>with AI</small></h1>
             <p>2016년 이후 주택정책의 기조와 최근 대책을 정리했습니다. 대책을 고르면 세 문장 브리핑, 앞뒤 정책과의 연결, 발표 뒤 지표를 함께 봅니다.</p>
           </div>
           <Link to="/policy/zones" className="button">시기별 규제지역 지도 →</Link>
         </div>
       </div>
-      <SubNav of="/policy" />
+      <SubNav of="policy" />
       <div className="wrap section stack">
         {ledger.status === 'loading' && <div className="card"><Loading label="정책 원장을 불러오고 있습니다…" lines={5} /></div>}
         {ledger.status === 'error' && <div className="card"><ErrorBox message={ledger.message ?? ''} onRetry={ledger.reload} /></div>}
@@ -360,7 +360,7 @@ export function Policy() {
               </div>
             </section>
             <Trend ledger={data} pick={(id) => update({ id })} />
-            <p className="note">{data.source_note} 정책 발표는 {dateDots(data.as_of)}까지 반영했습니다. 그 뒤의 발표는 <Link to="/policy/news">새 발표</Link>에서 자동으로 수집합니다.</p>
+            <p className="note">{data.source_note} 정책 발표는 {dateDots(data.as_of)}까지 반영했습니다. 그 뒤의 발표는 <Link to="/policy/news?tab=monitor">새 발표 모니터링</Link>에서 자동으로 수집합니다.</p>
           </>
         )}
       </div>

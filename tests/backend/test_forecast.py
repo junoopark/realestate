@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 
 from app.services import cache, forecast as fc
 from app.services.regions import SIDO
+from app.services.trend import trend_word
 
 MONTHS = 130
 PERIODS = [f"{2016 + m // 12}-{m % 12 + 1:02d}" for m in range(MONTHS)]
@@ -290,7 +291,7 @@ def test_random_walk_regions_are_withheld(seed):
         item = regions[name]
         assert item["published"] is False and "직전 값 유지보다 오차가 작지 않았습니다" in item["reason"]
         assert item["backtest"]["skill"] < 0 and item["backtest"]["mae"] > item["backtest"]["baseline_mae"] and item["backtest"]["n"] == 43
-        assert all(item[key] is None for key in ("point", "lo", "hi", "change_pct", "confidence", "alert"))
+        assert all(item[key] is None for key in ("point", "lo", "hi", "change_pct", "confidence", "alert", "word"))
         assert all(step["point"] is None and step["lo"] is None and step["hi"] is None for step in item["path"]) and len(item["path"]) == 3
         # 예측만 감춘다. 지금까지의 흐름과 검증 결과는 그대로 보여 준다.
         assert item["now"] == round(mixed(seed)[0]["V001"]["series"][name][-1], 1)
@@ -321,6 +322,7 @@ def test_labels_can_be_recomputed_from_the_numbers_in_the_response():
                 continue
             assert item["confidence"] == ("높음" if check["skill"] >= 0.30 else "보통" if check["skill"] >= 0.10 else "낮음")
             assert item["alert"] == ("up" if item["change_pct"] >= 1.5 else "down" if item["change_pct"] <= -1.0 else "mid")
+            assert item["word"] == trend_word(item["change_pct"], 3)      # 동향 평가와 같은 눈금(월평균 변화율)으로 읽는다
             assert abs((item["point"] / item["now"] - 1) * 100 - item["change_pct"]) < 0.2       # 셋 다 반올림한 값이라 조금 다를 수 있다
             assert abs(check["skill"] - (1 - check["mae"] / check["baseline_mae"])) < 0.01
 
@@ -658,7 +660,7 @@ def test_endpoints(local_database, monkeypatch):
         assert set(body["model"]["test"]) == {"from", "to", "mae", "baseline_mae", "skill", "coverage80", "n"}
         assert set(body["rules"]) == {"publish", "alert_up", "alert_down", "confidence"}
         assert set(body["regions"][0]) == {"region", "published", "reason", "now", "point", "change_pct", "lo", "hi", "confidence", "alert",
-                                           "path", "history", "backtest", "context"}
+                                           "word", "path", "history", "backtest", "context"}
         assert set(body["regions"][0]["backtest"]) == {"mae", "baseline_mae", "skill", "coverage80", "n"}
         assert set(body["summary"]) == {"published", "withheld", "up", "down"} and body["data_fetched_at"] == "2026-12-02T22:08:09+00:00"
         assert body["regions"] == computed(1)["regions"] and body["summary"] == computed(1)["summary"]

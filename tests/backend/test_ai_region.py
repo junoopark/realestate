@@ -101,6 +101,30 @@ def test_facts_are_computed_from_the_series():
     assert rb.region_facts("서울", 3, metrics())["digest"] == facts["digest"] != rb.region_facts("서울", 6, metrics())["digest"]
 
 
+def test_every_window_is_read_on_the_same_monthly_scale():
+    """기간이 1~24개월로 달라도 낱말은 월평균 변화율로 정한다. 화면에 적는 월평균(소수 둘째 자리)과 낱말이 어긋나지 않는다."""
+    from app.services.trend import trend_word
+    assert rb.WINDOWS == (1, 3, 6, 12, 24)
+    cases = [(0.8, "큰 폭 상승"), (0.79, "상승"), (0.3, "상승"), (0.29, "완만한 상승"), (0.08, "완만한 상승"), (0.07, "보합"), (0.0, "보합"),
+             (-0.07, "보합"), (-0.08, "완만한 하락"), (-0.29, "완만한 하락"), (-0.3, "하락"), (-0.79, "하락"), (-0.8, "큰 폭 하락")]
+    for monthly, word in cases:
+        assert trend_word(monthly, 1) == word, monthly
+        assert trend_word(monthly * 24, 24) == word, monthly      # 같은 월평균이면 기간이 길어도 같은 낱말
+    assert trend_word(0.9, 3) == "상승" and trend_word(0.9, 12) == "보합"
+    # 서울은 매달 1.0 씩 올랐다: 1개월 104/103, 24개월 104/80
+    one, long = rb.region_facts("서울", 1, metrics())["headline"], rb.region_facts("서울", 24, metrics())["headline"]
+    assert one["change"] == "+1.0%" and one["monthly"] == "+0.97%" and one["word"] == "큰 폭 상승"
+    assert long["change"] == "+30.0%" and long["monthly"] == "+1.25%" and long["word"] == "큰 폭 상승"
+    flat = rb.region_facts("부산", 24, metrics())["headline"]       # 부산은 매달 0.01 씩: 24개월에 +0.2%
+    assert flat["change"] == "+0.2%" and flat["word"] == "보합"
+    for months in rb.WINDOWS:
+        facts = rb.region_facts("서울", months, metrics())
+        assert facts["window_months"] == months and f"최근 {months}개월 변화율" in facts["facts"][1]["text"]
+        assert rb.check([S(item["text"], *item["facts"]) for item in rb.rule_sentences(facts)], facts["facts"]) == []
+    with pytest.raises(ValueError, match="1·3·6·12·24개월"):
+        rb.region_facts("서울", 5, metrics())
+
+
 def test_missing_base_indicator_is_reported_not_invented():
     data = metrics()
     data["V001"]["series"]["제주"] = [None] * MONTHS
@@ -240,6 +264,7 @@ def test_endpoints(local_database, monkeypatch):
         assert brief.status_code == 200 and brief.json()["source"] == "llm" and brief.json()["sentences"][0]["facts"] == ["F1", "F2"]
         assert client.get("/ai/region/facts", params={"region": "수도권"}).status_code == 404
         assert client.get("/ai/region/facts", params={"region": "서울", "months": 5}).status_code == 422
+        assert client.get("/ai/region/facts", params={"region": "서울", "months": 24}).json()["headline"]["change"] == "+30.0%"
         def down():
             raise rb.UpstreamError("지표 API 에서 자료를 받지 못했습니다.")
         monkeypatch.setattr(rb, "load_metrics", down)

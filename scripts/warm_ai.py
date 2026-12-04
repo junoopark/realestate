@@ -49,7 +49,7 @@ def jobs(base: str, only: set[str]):
             yield "report", region, "/ai/region/report", {"region": region}, lambda body: body["summary"]
     if "brief" in only:
         for region in SIDO:
-            for months in (3, 6, 12):
+            for months in (1, 3, 6, 12, 24):
                 yield "brief", f"{region} {months}개월", "/ai/region/brief", {"region": region, "months": months}, lambda body: body
 
 

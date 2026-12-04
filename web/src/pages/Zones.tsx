@@ -1,4 +1,4 @@
-// 정책 브리핑 › 규제지역 지도. 조정대상지역·투기과열지구·투기지역과 토지거래허가구역(주택)이 언제 어디에 걸려 있었는지 본다.
+// 부동산 정책 › 규제지역 지도. 조정대상지역·투기과열지구·투기지역과 토지거래허가구역(주택)이 언제 어디에 걸려 있었는지 본다.
 // 자료는 팀이 정부·지자체 발표 24건으로 만든 변경 이력(/zones)이고, 지도 도형은 통계청 2018년 시군구 경계다.
 // 지도의 색은 지정 종류(단계)를 나타내고, 같은 내용이 오른쪽의 지정 현황·지역별 이력과 아래 표에 글자로 있다.
 import { useEffect, useState } from 'react'
@@ -213,10 +213,10 @@ export function Zones() {
             <h1>시기별 규제지역 지도</h1>
             <p>투기지역·투기과열지구·조정대상지역과 토지거래허가구역(주택)이 언제, 어디에 걸려 있었는지 봅니다. 날짜는 효력이 생긴 날 기준입니다.</p>
           </div>
-          <Link to="/policy" className="button">← 정책 브리핑으로</Link>
+          <Link to="/policy" className="button">← 정책 기조와 대책으로</Link>
         </div>
       </div>
-      <SubNav of="/policy" />
+      <SubNav of="policy" />
       <div className="wrap section stack">
         {zones.status === 'loading' && <div className="card"><Loading label="규제지역 변경 이력을 불러오고 있습니다…" lines={5} /></div>}
         {zones.status === 'error' && <div className="card"><ErrorBox message={zones.message ?? ''} onRetry={zones.reload} /></div>}

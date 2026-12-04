@@ -128,10 +128,11 @@ export function LineChart({ periods, series, label, format = defaultFormat, heig
   const step = steps.find((size) => count / size <= maxLabels) ?? steps[steps.length - 1]
   const xTicks = periods.map((period, index) => ({ period, index })).filter(({ period }) => periodOrdinal(period).ord % step === 0)
 
-  // 끝 값 라벨이 겹치면 쌓지 않는다: 첫 계열만 적고 나머지는 범례·말풍선·표에 맡긴다.
+  // 끝 값 라벨이 겹치면 쌓지 않는다: 하나만 적고 나머지는 범례·말풍선·표에 맡긴다.
+  // 적는 것은 가장 오른쪽에서 끝나는 계열이다 (끝나는 자리가 같으면 첫 계열). 실제값 뒤에 예측이 이어질 때 예측의 끝 값을 적게 된다.
   const sorted = [...ends].sort((a, b) => y(a.value) - y(b.value))
   const crowded = sorted.some((item, index) => index > 0 && y(item.value) - y(sorted[index - 1].value) < 14)
-  const labelled = crowded ? ends.slice(0, 1) : ends
+  const labelled = crowded ? [ends.reduce((best, item) => (item.index > best.index ? item : best))] : ends
   const pAt = provisionalAt != null && provisionalAt < count ? provisionalAt : null
   // 세로 표시선의 이름: 앞의 이름과 겹치거나 차트 밖으로 나가면 적지 않는다 (선은 그대로 두고, 이름은 말풍선과 표에서 읽는다).
   const marks = (events ?? []).reduce<(ChartEvent & { at: number; show: boolean; edge: number })[]>((list, event) => {

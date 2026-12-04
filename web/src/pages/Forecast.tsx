@@ -1,4 +1,4 @@
-// 지역 브리핑 › 예측 지표. 아파트 월세(월세통합가격지수)의 3개월 뒤 값을 예측 모델 결과로 보여 준다.
+// 부동산 데이터 › 예측 지표. 아파트 월세(월세통합가격지수)의 3개월 뒤 값을 예측 모델 결과로 보여 준다.
 // 숫자는 모두 서버의 예측 모델(코드)이 계산한다. AI 는 이 숫자를 만들지 않는다.
 // 직전 값 유지보다 오차가 작다고 검증된 지역만 예측을 공개하고, 아닌 지역은 그 사실과 지금까지의 흐름만 보여 준다.
 import { Link, useSearchParams } from 'react-router-dom'
@@ -56,8 +56,8 @@ function Detail({ item, data }: { item: ForecastRegion; data: ForecastData }) {
         </>
       )}
       <p className="row" style={{ marginTop: 12 }}>
-        <Link to={`/region?region=${encodeURIComponent(item.region)}`} className="button">{item.region} 지역 브리핑</Link>
-        <Link to={`/ask?q=${encodeURIComponent(`${item.region} 월세는 요즘 어떻고 관련 정책은 뭐가 있어?`)}`} className="button">AI 챗봇에 묻기</Link>
+        <Link to={`/region?region=${encodeURIComponent(item.region)}`} className="button">{item.region} 지역별 동향</Link>
+        <Link to={`/ask?q=${encodeURIComponent(`${item.region} 월세는 요즘 어떻고 관련 정책은 뭐가 있어?`)}`} className="button">KHMI에게 묻기</Link>
       </p>
     </section>
   )
@@ -182,7 +182,7 @@ export function Forecast() {
           </div>
         </div>
       </div>
-      <SubNav of="/region" />
+      <SubNav of="data" />
       <div className="wrap section stack">
         {forecast.status === 'loading' && <div className="card"><Loading label="예측 모델을 계산하고 있습니다. 처음에는 몇 초 걸립니다…" lines={5} /></div>}
         {forecast.status === 'error' && <div className="card"><ErrorBox message={forecast.message ?? ''} onRetry={forecast.reload} /></div>}

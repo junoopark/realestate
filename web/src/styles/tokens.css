@@ -25,6 +25,7 @@
   --masthead-ink: #ffffff;
   --masthead-soft: rgba(255, 255, 255, 0.84);
   --masthead-accent: #9db8ef;
+  --masthead-line: #5b8ce6;
   --masthead-menu: #ffffff;
   --notice-bg: #fdf6ec;
   --notice-ink: #7a4f12;
@@ -94,6 +95,7 @@
   --shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
   --masthead: #14223f;
   --masthead-accent: #8fb0ee;
+  --masthead-line: #3f6fc9;
   --masthead-menu: #161b22;
   --notice-bg: #2c2417;
   --notice-ink: #e9c98a;

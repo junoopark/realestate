@@ -20,14 +20,14 @@ from app.services.regions import SIDO
 router = APIRouter(prefix="/ai", tags=["ai"])
 
 REGION = Query(default="서울", description="17개 시도 중 하나 (예: 서울, 경기, 부산)")
-MONTHS = Query(default=3, description="동향을 볼 기간(개월): 3 · 6 · 12")
+MONTHS = Query(default=3, description="동향을 볼 기간(개월): 1 · 3 · 6 · 12 · 24")
 
 
 def _run(work, region: str, months: int):
     if region not in SIDO:
         raise HTTPException(404, "17개 시도 이름이 아닙니다. 예: 서울, 경기, 부산")
     if months not in region_brief.WINDOWS:
-        raise HTTPException(422, "기간은 3, 6, 12개월 중 하나입니다.")
+        raise HTTPException(422, "기간은 1, 3, 6, 12, 24개월 중 하나입니다.")
     try:
         return work(region, months)
     except region_brief.NoData as exc:

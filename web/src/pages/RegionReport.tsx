@@ -1,4 +1,4 @@
-// 지역 브리핑 › 지역 검토 보고서. 기관 투자자가 RFP 를 받은 지역을 검토할 때 쓰는 초안: 지역 상황 · 정책 현황 · 주의할 점.
+// 부동산 데이터 › 지역 검토 보고서. 한 지역을 검토할 때 쓰는 초안(예: 투자 제안을 받은 지역): 지역 상황 · 정책 현황 · 주의할 점.
 // 숫자·정책 현황·주의할 점은 서버 코드가 만들고, 맨 위 요약만 AI 가 쓴다(검증 후 제공). 숫자를 먼저 그리고 AI 요약은 준비되는 대로 바꾼다.
 // 인쇄(PDF 저장)와 마크다운 복사로 다른 문서에 옮길 수 있다.
 import { useState } from 'react'
@@ -13,7 +13,7 @@ const KIND_CHIP: Record<string, string> = { tight: 'chip-tight', ease: 'chip-eas
 
 /** 보고서를 다른 문서에 붙여 넣을 수 있는 마크다운으로 옮긴다. 화면에 있는 내용 그대로다. */
 function toMarkdown(report: Report): string {
-  const lines = [`# ${report.region} 지역 검토 보고서`, '', `기준: ${periodLabel(report.period, true)} · 작성: ${kstText(report.generated_at)} (KST) · KHMI AI (https://www.khmi.kr)`, '', '## 요약', '']
+  const lines = [`# ${report.region} 지역 검토 보고서`, '', `기준: ${periodLabel(report.period, true)} · 작성: ${kstText(report.generated_at)} (KST) · KHMI (https://www.khmi.kr)`, '', '## 요약', '']
   report.summary.sentences.forEach((sentence) => lines.push(`- ${sentence.text}`))
   lines.push('', `> ${report.summary.source === 'llm' ? 'AI가 쓴 문장이며, 숫자를 사실 목록과 대조했습니다.' : '사실 목록을 그대로 옮긴 문장입니다.'}`, '', '## 1. 지역 상황')
   report.groups.forEach((group) => {
@@ -51,7 +51,7 @@ function Body({ report, waiting }: { report: Report; waiting: boolean }) {
       <div className="row no-print">
         <button type="button" className="button primary" onClick={() => window.print()}>인쇄 · PDF로 저장</button>
         <button type="button" className="button" onClick={() => void copy()}>마크다운으로 복사</button>
-        <Link to={`/region?region=${encodeURIComponent(report.region)}`} className="button">지역 브리핑으로</Link>
+        <Link to={`/region?region=${encodeURIComponent(report.region)}`} className="button">지역별 동향으로</Link>
         <span className="note" role="status">{copied}</span>
       </div>
 
@@ -218,7 +218,7 @@ export function RegionReport() {
           </label>
         </div>
       </div>
-      <SubNav of="/region" />
+      <SubNav of="data" />
       <div className="wrap section">
         {!report && quick.status === 'loading' && <div className="card"><Loading label="지표, 정책, 규제지역 자료를 모아 보고서를 만들고 있습니다…" lines={6} /></div>}
         {!report && quick.status === 'error' && <div className="card"><ErrorBox message={quick.message ?? ''} onRetry={() => { quick.reload(); full.reload() }} /></div>}

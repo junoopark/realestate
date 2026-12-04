@@ -90,11 +90,11 @@ export function Learn() {
         <div className="wrap">
           <div>
             <h1>부동산 기초</h1>
-            <p>용어, 매매·전세·월세 계약 절차, 개발과 투자 검토의 틀을 공식 자료를 토대로 정리했습니다. 궁금한 것은 <Link to="/ask">AI 챗봇</Link>에 물어볼 수도 있습니다.</p>
+            <p>용어, 매매·전세·월세 계약 절차, 개발과 투자 검토의 틀을 공식 자료를 토대로 정리했습니다. 궁금한 것은 <Link to="/ask">KHMI에게 묻기</Link>에서 물어볼 수도 있습니다.</p>
           </div>
         </div>
       </div>
-      <SubNav of="/about" />
+      <SubNav of="about" />
       <div className="wrap section stack">
         {knowledge.status === 'loading' && <div className="card"><Loading label="학습 자료를 불러오고 있습니다…" lines={5} /></div>}
         {knowledge.status === 'error' && <div className="card"><ErrorBox message={knowledge.message ?? ''} onRetry={knowledge.reload} /></div>}

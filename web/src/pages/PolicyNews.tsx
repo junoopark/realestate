@@ -1,4 +1,5 @@
-// 정책 브리핑 › 새 발표. 공식 발표를 6시간마다 수집해 자동으로 추린 요약, 수집 후보, 수집 출처를 보여 준다.
+// 부동산 정책 › 주요 정책 정리 · 새 발표 모니터링 · 수집 출처 · 방법 (주소의 ?tab= 으로 나눈다).
+// 공식 발표를 6시간마다 수집해 자동으로 추린 요약, 수집 후보, 수집 출처를 보여 준다.
 // 기존 KHMI 의 '부동산 정책' 화면(frontend/js/policies.js)을 옮겼다. 자동 요약은 원문 문장을 발췌한 것이며 AI 를 쓰지 않는다.
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -10,7 +11,11 @@ import { recordUsage } from '../lib/telemetry'
 import { matches } from '../lib/text'
 import { useApi } from '../lib/useApi'
 
-const TABS = [['briefs', '주요 정책 정리'], ['monitor', '새 발표 모니터링'], ['sources', '수집 출처와 방법']] as const
+const TABS = [
+  ['briefs', '주요 정책 정리', '국토교통부·금융위원회·행정안전부의 공식 발표를 6시간마다 수집해 주택 관련 발표를 고르고, 원문의 핵심 문장을 발췌합니다.'],
+  ['monitor', '새 발표 모니터링', '기관의 발표 목록에서 주택·임대차·대출 낱말이 걸린 새 발표를 6시간마다 모읍니다. 내용을 검토하기 전의 후보 목록입니다.'],
+  ['sources', '수집 출처 · 방법', '어느 기관의 어떤 목록을 어떻게 읽고, 무엇을 기준으로 고르는지 정리했습니다.'],
+] as const
 const SOURCE_KIND: Record<string, string> = { official_html: '공식 발표 본문', official_pdf: '공식 첨부 PDF', rss_excerpt: '기관 RSS에 제공된 설명문' }
 const STATUS: Record<string, string> = {
   ok: '수집 성공', success: '수집 성공', error: '수집 실패 · 이전 자료 유지', failed: '수집 실패 · 이전 자료 유지', pending: '수집 전', never: '수집 전', never_collected: '수집 전',
@@ -169,8 +174,8 @@ function Sources({ data }: { data: Policies }) {
 }
 
 export function PolicyNews() {
-  const [params, setParams] = useSearchParams()
-  const tab = TABS.find(([id]) => id === params.get('tab'))?.[0] ?? 'briefs'
+  const [params] = useSearchParams()
+  const [tab, title, lead] = TABS.find(([id]) => id === params.get('tab')) ?? TABS[0]
   const policies = useApi('policies', () => fetchPolicies())
   const monitor = useApi('monitor', () => fetchMonitor())
   const current = tab === 'monitor' ? monitor : policies
@@ -179,15 +184,12 @@ export function PolicyNews() {
       <div className="page-head">
         <div className="wrap">
           <div>
-            <h1>새 발표</h1>
-            <p>국토교통부·금융위원회·행정안전부의 공식 발표를 6시간마다 수집해 주택 관련 발표를 고르고, 원문의 핵심 문장을 발췌합니다.</p>
-          </div>
-          <div className="seg" role="group" aria-label="보기">
-            {TABS.map(([id, label]) => <button key={id} type="button" aria-pressed={tab === id} onClick={() => setParams(id === 'briefs' ? {} : { tab: id }, { replace: true })}>{label}</button>)}
+            <h1>{title}</h1>
+            <p>{lead}</p>
           </div>
         </div>
       </div>
-      <SubNav of="/policy" />
+      <SubNav of="policy" />
       <div className="wrap section">
         {current.status === 'loading' && <div className="card"><Loading label="정책 자료를 불러오고 있습니다…" lines={5} /></div>}
         {current.status === 'error' && <div className="card"><ErrorBox message={current.message ?? ''} onRetry={current.reload} /></div>}

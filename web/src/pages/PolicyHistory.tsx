@@ -1,4 +1,4 @@
-// 정책 브리핑 › 정책 히스토리. 최근 10년 주요 주택정책 전환점을 시기별로 최신순으로 읽는다.
+// 부동산 정책 › 정책 히스토리. 최근 10년 주요 주택정책 전환점을 시기별로 최신순으로 읽는다.
 // 기존 KHMI 의 정책 연혁 화면(frontend/js/policy-history.js)을 옮겼다. 자료는 팀이 공식 발표를 검토해 정리한 것이다.
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -64,7 +64,7 @@ export function PolicyHistory() {
           <Link to="/policy" className="button">정책 기조 지수로 보기 →</Link>
         </div>
       </div>
-      <SubNav of="/policy" />
+      <SubNav of="policy" />
       <div className="wrap">
         {history.status === 'loading' && <div className="card section"><Loading label="정책 연혁을 불러오고 있습니다…" lines={5} /></div>}
         {history.status === 'error' && <div className="card section"><ErrorBox message={history.message ?? ''} onRetry={history.reload} /></div>}

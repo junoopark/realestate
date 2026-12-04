@@ -1,10 +1,10 @@
-// AI 챗봇. 검토한 정책 자료에서 근거를 찾아(RAG) 답하고, 답의 숫자와 근거 번호를 대조한 뒤 보여 준다.
+// 부동산 정책 › KHMI에게 묻기 (AI 챗봇). 검토한 정책 자료에서 근거를 찾아(RAG) 답하고, 답의 숫자와 근거 번호를 대조한 뒤 보여 준다.
 // 답하지 않는 경우도 화면의 상태로 다룬다: 자료에 없음 · 사라·팔라는 질문 · 가격 전망 질문(예측 모델 결과만) · 검사를 통과하지 못해 근거만.
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { SubNav } from '../components/Layout'
 import { ApiError, askQuestion, type AskResult, type AskSource } from '../lib/api'
 import { dateText } from '../lib/format'
-import { useScenario } from '../lib/scenarios'
 
 const SUGGESTED = [
   '서울에서 집 살 때 대출은 얼마까지 돼?',
@@ -34,7 +34,7 @@ function SourceItem({ source, highlighted }: { source: AskSource; highlighted: b
         </details>
         <div className="source-links">
           {source.url && <a href={source.url} target="_blank" rel="noreferrer">{source.source_name ?? '공식 원문'} ↗</a>}
-          {source.link && <Link to={source.link}>{source.kind === 'forecast' ? '예측 지표에서 보기 →' : '이 지역 브리핑 보기 →'}</Link>}
+          {source.link && <Link to={source.link}>{source.kind === 'forecast' ? '예측 지표에서 보기 →' : '이 지역의 동향 보기 →'}</Link>}
         </div>
       </div>
     </li>
@@ -106,12 +106,10 @@ export function Ask() {
   const [params, setParams] = useSearchParams()
   const [turns, setTurns] = useState<Turn[]>([])
   const [input, setInput] = useState('')
-  const scenario = useScenario()
   const running = useRef<AbortController | null>(null)
   const counter = useRef(0)
   const last = useRef<HTMLLIElement>(null)
   const busy = turns.some((turn) => turn.status === 'loading')
-  const suggested = scenario ? [...scenario.asks, ...SUGGESTED.filter((text) => !scenario.asks.includes(text))].slice(0, 7) : SUGGESTED
 
   const send = (text: string) => {
     const question = text.replace(/\s+/g, ' ').trim()
@@ -167,18 +165,19 @@ export function Ask() {
       <div className="page-head">
         <div className="wrap">
           <div>
-            <h1>KHMI AI에 묻기</h1>
+            <h1>KHMI에게 묻기 <small>with AI</small></h1>
             <p>검토한 정책 자료를 근거로 답하고, 근거 번호로 원문을 확인할 수 있게 합니다. 가격 전망은 예측 모델 결과로만 안내하고, 사고팔지에 대한 판단은 하지 않습니다.</p>
           </div>
         </div>
       </div>
+      <SubNav of="policy" />
       <div className="wrap section chat">
         {turns.length === 0 && (
           <section className="card" aria-labelledby="suggested-title">
             <h2 id="suggested-title">이런 것을 물어볼 수 있습니다</h2>
-            <p className="card-sub">2016년 이후 주요 주택정책, 최근 발표한 정책, 거래 절차와 용어, 지역 지표{scenario ? ` · ${scenario.who} 시나리오의 질문을 먼저 보여 드립니다` : ''}</p>
+            <p className="card-sub">2016년 이후 주요 주택정책, 최근 발표한 정책, 거래 절차와 용어, 지역 지표</p>
             <div className="suggested">
-              {suggested.map((question) => <button key={question} type="button" className="button" onClick={() => send(question)}>{question}</button>)}
+              {SUGGESTED.map((question) => <button key={question} type="button" className="button" onClick={() => send(question)}>{question}</button>)}
             </div>
           </section>
         )}

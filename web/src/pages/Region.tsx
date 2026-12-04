@@ -1,4 +1,4 @@
-// 지역 브리핑 › 지역 동향. 한 지역의 숫자(코드 계산), 검증한 AI 문장, 2016년 이후 흐름과 정책 시점, 다른 지역과의 비교,
+// 부동산 데이터 › 지역별 동향. 한 지역의 숫자(코드 계산), 검증한 AI 문장, 2016년 이후 흐름과 정책 시점, 다른 지역과의 비교,
 // 전세·월세·매매의 한 달 비용 비교를 한 화면에 모았다. 구역마다 따로 불러오므로 하나가 실패해도 나머지는 보인다.
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -193,7 +193,7 @@ function FlowChart({ region, bundle }: { region: string; bundle: Loaded<Bundle> 
           </div>
           <p className="chart-note">
             매매·전세는 아파트 가격지수, 월세는 월세통합가격지수입니다. 규제지역 음영은 그 달 말 시도 안 시군구 가운데 조정대상지역·투기과열지구·투기지역에 든 비율입니다.
-            같은 기간을 나란히 놓았을 뿐, 정책이 가격을 움직였다는 뜻은 아닙니다. <Link to="/policy">정책 브리핑 →</Link> <Link to="/policy/zones">규제지역 지도 →</Link>
+            같은 기간을 나란히 놓았을 뿐, 정책이 가격을 움직였다는 뜻은 아닙니다. <Link to="/policy">정책 기조와 대책 →</Link> <Link to="/policy/zones">규제지역 지도 →</Link>
           </p>
         </>
       )}
@@ -298,7 +298,7 @@ function CostCalc({ region, facts, bundle }: { region: string; facts: RegionFact
             <li>전월세전환율 {conversion.toFixed(2)}%: {region} 아파트, {conversionRow ? monthLong(conversionRow.period) : ''} (한국부동산원). 전세를 월세로 바꿀 때 적용하는 연 환산 비율입니다.</li>
             <li>주택담보대출 금리 {mortgage.value.toFixed(2)}%, 전세자금대출 금리 {jeonseLoan.value.toFixed(2)}%: 예금은행 신규취급액 가중평균, {monthLong(mortgage.period)} (한국은행). 개인의 실제 금리와 한도는 다릅니다.</li>
             {ratioRow && <li>참고: {region} 아파트 전세가율은 {ratioRow.now}입니다 ({monthLong(ratioRow.period)}). 전세 보증금이 매매가격에서 차지하는 평균 비율입니다.</li>}
-            <li>원금 상환, 세금, 중개보수, 관리비, 가진 돈의 기회비용은 넣지 않았습니다. 규제지역에서는 대출 한도가 따로 정해져 있으니 <Link to="/policy">정책 브리핑</Link>에서 확인해 주세요.</li>
+            <li>원금 상환, 세금, 중개보수, 관리비, 가진 돈의 기회비용은 넣지 않았습니다. 규제지역에서는 대출 한도가 따로 정해져 있으니 <Link to="/policy">정책 기조와 대책</Link>에서 확인해 주세요.</li>
             <li>어느 쪽이 유리한지 판단하거나 추천하지 않습니다. 계약 전에 확인할 것은 <Link to="/learn#transactions">부동산 기초의 계약 절차</Link>에 정리했습니다.</li>
           </ul>
         </>
@@ -325,12 +325,12 @@ export function Region() {
       <div className="page-head">
         <div className="wrap">
           <div>
-            <h1>지역 브리핑 <small>with AI</small></h1>
+            <h1>지역별 동향 <small>with AI</small></h1>
             <p>지역을 고르면 주요 지표의 현재 값과 변화, 17개 시도 중 순위, 2016년 이후의 흐름과 정책 시점을 한 화면에서 봅니다.</p>
           </div>
         </div>
       </div>
-      <SubNav of="/region" />
+      <SubNav of="data" />
       <div className="wrap">
         <div className="filters">
           <div>

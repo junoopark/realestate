@@ -1,13 +1,24 @@
-// About: 서비스 소개, 사용자와 시나리오, 데이터와 방법, 아키텍처, 품질과 보안, 개인정보 처리, 만든 사람과 주소.
+// About: 사이트 소개, 목적별로 쓰는 화면, 데이터와 방법, 아키텍처, 품질과 보안, 개인정보 처리, 만든 사람과 주소.
 // 기존 KHMI 의 About(사이트 소개 · 데이터·방법 · 개인정보 처리 안내)을 옮기고, 통합하면서 달라진 구성과 비기능 요구사항의 적용 결과를 더했다.
 // 수집 상태와 챗봇 색인 상태는 서버에서 지금 값을 받아 보여 준다. '달라진 점'의 숫자는 docs/ai-log.md 와 docs/시나리오와-요구사항.md 의 측정값이다.
-import { Link, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { SubNav } from '../components/Layout'
 import { ErrorBox, Loading } from '../components/States'
 import { cachedJson, fetchIndicatorStatus, fetchPolicies } from '../lib/api'
 import { kstText } from '../lib/format'
-import { SCENARIOS, setScenario } from '../lib/scenarios'
 import { useApi } from '../lib/useApi'
+
+// 무엇을 하려는지에 따라 볼 화면. 사용자를 유형으로 나누지 않고, 하려는 일에서 출발해 화면으로 간다 (docs/시나리오와-요구사항.md).
+const TASKS: { task: string; screens: [string, string][] }[] = [
+  { task: '지금 어느 지역, 어느 지표가 평소와 다르게 움직이는지 찾고 정책과 견주기',
+    screens: [['시장 특이점', '/signals'], ['정책 기조와 대책', '/policy'], ['규제지역 지도', '/policy/zones'], ['KHMI에게 묻기', '/ask']] },
+  { task: '한 지역의 시장 상황, 정책 현황, 주의할 점을 한 장으로 정리하기',
+    screens: [['지역 검토 보고서', '/region/report'], ['지역 비교', '/region/compare'], ['지표 대시보드', '/dashboard'], ['부동산 기초 · 검토 틀', '/learn#investment']] },
+  { task: '월세 수익 관점에서 지역의 여건과 앞으로 3개월을 살피기',
+    screens: [['지역 비교 · 월세 수익', '/region/compare?view=rent'], ['지역별 동향', '/region'], ['예측 지표', '/forecast'], ['임대차 정책', `/policy?cat=${encodeURIComponent('임대차')}`]] },
+  { task: '옮겨 갈 지역의 매매·전세·월세 흐름을 보고 주거비를 견주기',
+    screens: [['지역별 동향', '/region'], ['주거비 계산', '/region#cost'], ['부동산 기초 · 계약 절차', '/learn#transactions'], ['KHMI에게 묻기', '/ask']] },
+]
 
 type RagStatus = { mode: string; chunks: number; by_kind: Record<string, number>; embedding_models: string[]; updated_at: string | null }
 const fetchRagStatus = () => cachedJson<RagStatus>('/ai/rag/status', {}, 5 * 60_000, 30_000)
@@ -37,7 +48,7 @@ const QUALITY = [
     'AI 문장은 처음 한 번만 모델을 기다리고(수 초), 그 뒤에는 서버가 재시작돼도 보관한 문장을 바로 돌려줍니다. 받아 둔 지표가 있으면 서버가 쉬고 있어도 화면을 바로 그립니다.'],
   ['보안', 'AI 모델과 공공 API의 키, DB 주소는 서버 환경변수에만 둡니다. 화면은 같은 주소의 /api 만 부릅니다. 질문은 2~300자로 제한하고 1분에 한 사람 8번·전체 12번까지만 받으며, DB에 저장하지 않습니다.',
     '화면의 코드와 저장소에는 비밀 키가 없습니다. 근거나 질문 안에 규칙을 바꾸라는 말이 있어도 따르지 않도록 프롬프트에 적었고, 답은 근거와 대조한 뒤에만 나갑니다.'],
-  ['사용성', '사용자 시나리오 네 가지를 홈의 출발점으로 삼고, 고른 순서를 화면 위에서 안내합니다. 모든 화면에 불러오는 중·오류·빈 결과·대체 문장 상태를 만들었고, 휴대전화 화면과 다크 모드, 키보드 조작을 지원합니다.',
+  ['사용성', '사용자 시나리오 네 가지로 필요한 기능을 정하고, 기능을 기존 메뉴 네 개 아래에 두었습니다. 홈에서 지역과 기간만 고르면 동향과 전망이 바로 보입니다. 모든 화면에 불러오는 중·오류·빈 결과·대체 문장 상태를 만들었고, 휴대전화 화면과 다크 모드, 키보드 조작을 지원합니다.',
     '기존 대시보드는 지표 51개를 동인별로 펼쳐 보여 줬습니다. 통합 뒤에는 목적에 맞는 지표만 먼저 보여 주고(지역 비교의 관점, 보고서, 특이점), 전체 지표는 대시보드에 남겼습니다.'],
   ['유지보수성', '화면을 React 한 벌로 합치고, 지역 비교·시장 특이점·보고서가 같은 계산 모듈 하나를 씁니다. 서버 기능마다 네트워크와 모델 없이 도는 테스트를 두었습니다.',
     '같은 숫자가 화면마다 다르게 나올 일이 없습니다. 모델·프롬프트·검사 규칙을 바꾼 이유와 틀렸던 사례를 저장소의 기록(docs/ai-log.md)에 남깁니다.'],
@@ -107,47 +118,40 @@ function LiveStatus() {
 }
 
 export function About() {
-  const navigate = useNavigate()
-  const start = (id: (typeof SCENARIOS)[number]['id'], to: string) => {
-    setScenario(id)
-    navigate(to)
-  }
   return (
     <>
       <div className="page-head">
         <div className="wrap">
           <div>
-            <h1>KHMI AI 소개</h1>
-            <p>KHMI AI는 흩어져 있는 주택시장 공공 통계와 정책 발표를 한곳에 모아, 먼저 분석하고 물으면 답하는 서비스입니다. 정책을 만드는 사람과 투자자가 같은 근거로 판단하도록 돕습니다.</p>
+            <h1>사이트 소개</h1>
+            <p>KHMI는 흩어져 있는 주택시장 공공 통계와 정책 발표를 한곳에 모아, 먼저 분석하고 물으면 답하는 서비스입니다. 누구나 같은 근거로 시장을 읽도록 돕습니다.</p>
           </div>
         </div>
       </div>
-      <SubNav of="/about" />
+      <SubNav of="about" />
       <div className="wrap section stack">
         <section className="card" id="intro" aria-labelledby="intro-title" style={{ scrollMarginTop: 16 }}>
           <h2 id="intro-title">무엇을, 어떤 원칙으로</h2>
           <p className="prose" style={{ marginTop: 8 }}>
             전반기에 만든 KHMI(Korea Housing Market Intelligence)는 17개 시도와 서울 자치구의 임대시장 지표를 6개 동인으로 나눠 보여 주는 대시보드였습니다.
-            여기에 지역 브리핑, 시장 특이점, 예측 지표, 정책 브리핑, AI 챗봇을 더해 하나의 서비스로 합쳤습니다. 통계는 기관마다 흩어져 있고 정책은 매주 나오며 앞뒤 맥락이 끊겨 있다는 문제에서 출발했습니다.
+            여기에 지역별 동향, 시장 특이점, 예측 지표, 정책 기조와 대책, KHMI에게 묻기(AI)를 더해 하나의 서비스로 합쳤습니다. 메뉴는 그대로 네 개(Home · 부동산 데이터 · 부동산 정책 · About)이고, 새 기능은 성격에 맞는 메뉴 아래에 두었습니다. 통계는 기관마다 흩어져 있고 정책은 매주 나오며 앞뒤 맥락이 끊겨 있다는 문제에서 출발했습니다.
           </p>
           <div className="grid-auto" style={{ marginTop: 14 }}>
             {PRINCIPLES.map(([title, text], index) => <div key={title} className="tile"><div className="tile-label">원칙 {index + 1}</div><div className="tile-value" style={{ fontSize: 15 }}>{title}</div><div className="tile-sub">{text}</div></div>)}
           </div>
         </section>
 
-        <section className="card" id="scenarios" aria-labelledby="sc-title" style={{ scrollMarginTop: 16 }}>
-          <h2 id="sc-title">누구를 위해, 어떤 순서로</h2>
-          <p className="card-sub">사용자 네 유형의 일을 기준으로 화면을 짰습니다. 순서를 고르면 화면 위에 안내 줄이 생깁니다.</p>
+        <section className="card" id="tasks" aria-labelledby="task-title" style={{ scrollMarginTop: 16 }}>
+          <h2 id="task-title">무엇을 하려는지에 따라</h2>
+          <p className="card-sub">하려는 일마다 볼 화면을 순서대로 적었습니다. 어느 화면이든 메뉴에서 바로 갈 수 있습니다.</p>
           <div className="table-scroll">
             <table className="table">
-              <thead><tr><th scope="col">사용자</th><th scope="col">하려는 일</th><th scope="col">지나는 화면</th><th scope="col" /></tr></thead>
+              <thead><tr><th scope="col">하려는 일</th><th scope="col">볼 화면</th></tr></thead>
               <tbody>
-                {SCENARIOS.map((scenario) => (
-                  <tr key={scenario.id}>
-                    <th scope="row">{scenario.who}</th>
-                    <td>{scenario.question}</td>
-                    <td>{scenario.steps.map((step, index) => <span key={step.to}>{index > 0 && ' → '}<Link to={step.to}>{step.label}</Link></span>)}</td>
-                    <td><button type="button" className="button small" onClick={() => start(scenario.id, scenario.steps[0].to)}>이 순서로 보기</button></td>
+                {TASKS.map((item) => (
+                  <tr key={item.task}>
+                    <th scope="row">{item.task}</th>
+                    <td>{item.screens.map(([label, to], index) => <span key={to}>{index > 0 && ' → '}<Link to={to}>{label}</Link></span>)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -199,11 +203,11 @@ export function About() {
 
         <section className="card" id="privacy" aria-labelledby="p-title" style={{ scrollMarginTop: 16 }}>
           <h2 id="p-title">개인정보 처리 안내</h2>
-          <p className="card-sub">로그인하지 않아도 모든 화면을 볼 수 있습니다. 로그인은 데이터 내려받기에만 씁니다. (시행 2026-10-20 · AI 챗봇 항목 추가 2026-12-03)</p>
+          <p className="card-sub">로그인하지 않아도 모든 화면을 볼 수 있습니다. 로그인은 데이터 내려받기에만 씁니다. (시행 2026-10-20 · AI 질문 항목 추가 2026-12-03)</p>
           <dl className="kv" style={{ marginTop: 12 }}>
             <dt>처리하는 정보</dt><dd>Google 계정의 이메일·이름·프로필 사진(로그인 확인용, Supabase Auth에 보관)과 이용 기록(로그인·로그아웃·데이터 내려받기 시각, 화면 위치, 내려받은 지표와 형식, 브라우저 종류). 이용 기록에는 이메일·이름을 넣지 않고 임의의 사용자 ID만 남깁니다.</dd>
             <dt>로그인 없이 기록되는 항목</dt><dd>지표 차트가 화면에 일정 시간 표시된 경우, 정책 상세를 펼친 경우, 정책 원문 링크를 누른 경우에 대상 ID와 시각을 기록합니다. 브라우저 탭마다 임의의 식별자를 만들며 계정·이메일·IP 주소·브라우저 종류는 저장하지 않습니다. 브라우저의 추적 거부(DNT) 또는 GPC 설정이 켜져 있으면 기록하지 않습니다.</dd>
-            <dt>AI 챗봇의 질문</dt><dd>질문은 답을 만들기 위해 Google Gemini로 보내집니다. 서버는 질문을 데이터베이스에 저장하지 않고, 같은 질문에 다시 답하기 위해 메모리에 최대 6시간 보관합니다. 주민등록번호·계좌번호 같은 개인정보는 입력하지 마세요. 전세·월세 비용 계산에 넣는 금액은 브라우저 안에서만 계산하고 서버로 보내지 않습니다.</dd>
+            <dt>KHMI에게 묻기의 질문</dt><dd>질문은 답을 만들기 위해 Google Gemini로 보내집니다. 서버는 질문을 데이터베이스에 저장하지 않고, 같은 질문에 다시 답하기 위해 메모리에 최대 6시간 보관합니다. 주민등록번호·계좌번호 같은 개인정보는 입력하지 마세요. 전세·월세 비용 계산에 넣는 금액은 브라우저 안에서만 계산하고 서버로 보내지 않습니다.</dd>
             <dt>이용 목적</dt><dd>로그인 상태 유지와 서비스 이용 통계 산출에 씁니다. <Link to="/usage">이용 통계</Link>에는 개인을 식별하는 정보 없이 합계와 순위만 공개합니다. 광고나 제3자 제공에 쓰지 않습니다.</dd>
             <dt>보관과 삭제</dt><dd>서비스를 운영하는 동안 보관하고, 운영을 마치면 지웁니다. 삭제를 원하면 아래 문의처로 요청해 주시면 계정과 계정에 연결된 이용 기록을 지웁니다.</dd>
             <dt>처리를 맡긴 곳</dt><dd>Supabase(로그인·데이터베이스), Google(계정 인증, AI 모델), Vercel(웹 호스팅·방문 통계), Render(API 서버).</dd>
@@ -219,9 +223,9 @@ export function About() {
             <dt>API 문서 (Swagger)</dt><dd><a href="/api/docs" target="_blank" rel="noreferrer">www.khmi.kr/api/docs ↗</a></dd>
             <dt>GitHub 저장소</dt><dd><a href="https://github.com/junoopark/realestate" target="_blank" rel="noreferrer">github.com/junoopark/realestate ↗</a> · 소스, 실행 방법, 모델·프롬프트·검증 기록</dd>
             <dt>이전 화면</dt><dd><a href="/classic/index.html">전반기 KHMI 대시보드</a> · <a href="/classic/presentation.html">전반기 발표 자료</a> · <a href="/classic/demo.html">API 연동 실습</a> · <a href="https://khmi-w5.vercel.app/pitch/" target="_blank" rel="noreferrer">5주차 중간발표 ↗</a></dd>
-            <dt>더 보기</dt><dd><Link to="/learn">부동산 기초</Link> · <Link to="/usage">이용 통계</Link> · <Link to="/dashboard">지표 대시보드</Link></dd>
+            <dt>더 보기</dt><dd><Link to="/learn">부동산 기초</Link> · <Link to="/usage">이용 통계</Link> · <Link to="/dashboard">부동산 데이터</Link></dd>
           </dl>
-          <p className="note" style={{ marginTop: 10 }}>KHMI AI가 제공하는 정보는 공공 통계와 공식 발표를 정리한 참고 자료이며, 투자 권유나 확정된 가격 전망이 아닙니다. 각 통계의 저작권은 원 작성기관에 있습니다. 시도·시군구 경계는 통계청 SGIS(2018) 자료를 공공누리 제1유형에 따라 사용했습니다.</p>
+          <p className="note" style={{ marginTop: 10 }}>KHMI가 제공하는 정보는 공공 통계와 공식 발표를 정리한 참고 자료이며, 투자 권유나 확정된 가격 전망이 아닙니다. 각 통계의 저작권은 원 작성기관에 있습니다. 시도·시군구 경계는 통계청 SGIS(2018) 자료를 공공누리 제1유형에 따라 사용했습니다.</p>
         </section>
       </div>
     </>

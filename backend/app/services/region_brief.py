@@ -17,10 +17,11 @@ from pydantic import BaseModel
 
 from app.services import ai_store, cache, llm
 from app.services.regions import SIDO
+from app.services.trend import trend_word
 
 logger = logging.getLogger(__name__)
 
-WINDOWS = (3, 6, 12)
+WINDOWS = (1, 3, 6, 12, 24)   # 동향을 볼 기간(개월). 홈과 지역별 동향 화면이 같은 값을 쓴다
 # 가격지수: 변화율(%)로 본다. (key, 변수 ID, 표의 이름, 문장에 쓰는 이름)
 INDEXES = (
     ("rent", "V001", "월세", "월세통합가격지수"),
@@ -58,9 +59,9 @@ class NoData(Exception):
 # ── 자료 읽기 ─────────────────────────────────────────────────────────────
 
 def _start_period(today: datetime | None = None) -> str:
-    """30개월 전 'YYYY-MM'. 1년 전 비교 + 지역별 공표 지연(미분양 등)을 덮는다."""
+    """42개월 전 'YYYY-MM'. 가장 긴 기간(24개월) 비교 + 지역별 공표 지연(미분양 등)을 덮는다."""
     today = today or datetime.now(timezone.utc)
-    months = today.year * 12 + today.month - 1 - 30
+    months = today.year * 12 + today.month - 1 - 42
     return f"{months // 12}-{months % 12 + 1:02d}"
 
 
@@ -147,17 +148,12 @@ def _level_stats(metric, region):
             "rank": _rank(now, levels), "of": len(levels)}
 
 
-def trend_word(change: float) -> str:
-    """프로토타입(region.html)의 규칙 그대로: 변화율로 정하는 한 낱말 평가."""
-    return "큰 폭 상승" if change >= 2 else "상승" if change >= 0.5 else "보합" if change > -0.5 else "하락"
-
-
 def region_facts(region: str, months: int, metrics: dict[str, dict] | None = None) -> dict:
     """표·머리 숫자·문장의 근거가 되는 사실 목록을 만든다. 화면과 LLM 이 같은 값을 쓴다."""
     if region not in SIDO:
         raise ValueError("17개 시도 이름이 아닙니다.")
     if months not in WINDOWS:
-        raise ValueError("기간은 3·6·12개월 중 하나입니다.")
+        raise ValueError("기간은 " + "·".join(str(window) for window in WINDOWS) + "개월 중 하나입니다.")
     metrics = load_metrics() if metrics is None else metrics
     rows, facts, used = [], [], []
 
@@ -169,7 +165,7 @@ def region_facts(region: str, months: int, metrics: dict[str, dict] | None = Non
     if not rent or rent["change"] is None:
         raise NoData(f"{region}의 월세통합가격지수 자료가 없습니다.")
     change, average = _signed(rent["change"]), _signed(rent["average"])
-    headline = {"word": trend_word(rent["change"]), "now": f"{rent['now']:.1f}", "change": change + "%", "direction": _sign(change),
+    headline = {"word": trend_word(rent["change"], months), "now": f"{rent['now']:.1f}", "change": change + "%", "direction": _sign(change),
                 "monthly": _signed(rent["change"] / months, 2) + "%", "rank": rent["rank"], "of": rent["of"], "average": average + "%"}
     fact("F1", f"{region}의 월세통합가격지수는 {_ym(rent['period'])} 기준 {rent['now']:.1f}입니다.")
     fact("F2", f"월세통합가격지수의 최근 {months}개월 변화율은 {change}%이고, {rent['of']}개 시도 가운데 {rent['rank']}위입니다. "

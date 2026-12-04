@@ -1,4 +1,4 @@
-"""통합 화면(web/)의 브라우저 확인. 기본 흐름(시나리오 순서)과 예외 흐름(서버 장애 · 자료 없음 · AI 문장 대체)을 실제 화면에서 본다.
+"""통합 화면(web/)의 브라우저 확인. 기본 흐름(홈 Overview 와 메뉴 네 개)과 예외 흐름(서버 장애 · 자료 없음 · AI 문장 대체)을 실제 화면에서 본다.
 
 먼저 서버와 화면을 띄운다 (web/README.md):
     backend:  uvicorn app.main:app --port 8000
@@ -29,21 +29,55 @@ def no_overflow(page):
 
 
 def basic_flow(page):
-    """기본 흐름: 홈에서 시나리오를 고르고 안내 줄을 따라간다."""
+    """기본 흐름: 홈의 Overview 에서 지역·기간을 골라 동향과 전망을 보고, 메뉴로 시장 특이점과 정책 화면에 간다.
+
+    사용자 유형(정책 담당자 등)은 화면에 드러내지 않는다. 기능은 기존 메뉴 네 개 아래에 있다.
+    """
     page.goto(BASE + "/")
-    expect(page.locator(".scenario")).to_have_count(4)
-    page.locator(".scenario").first.get_by_role("button", name=re.compile("이 순서로 보기")).click()
+    expect(page.locator("#site-nav .nav-top")).to_have_text(["Home", "부동산 데이터", "부동산 정책", "About"])
+    for who in ("정책 담당자", "기관 투자자", "월세 투자자", "이사를 앞둔"):
+        expect(page.get_by_text(who)).to_have_count(0)
+    overview = page.locator("section[aria-labelledby='outlook-title']")
+    expect(overview.locator(".ol-title")).to_have_text("서울 · 최근 3개월 동향 및 전망")
+    expect(overview.locator(".ol-verdict strong").first).to_be_visible(timeout=SLOW)      # 동향 평가 (코드가 계산)
+    expect(overview.locator(".ol-verdict strong").nth(1)).to_be_visible(timeout=SLOW)     # 예측 (예측 모델 결과)
+    expect(overview.locator(".ol-text p").first).to_be_visible(timeout=SLOW)              # 검증한 문장
+    # 월세통합가격지수 차트: 지수 ↔ 전년동월 대비(YoY)
+    chart = overview.locator(".ol-right")
+    expect(chart.locator(".chart-plot")).to_be_visible(timeout=SLOW)
+    expect(chart.locator(".chart-title")).to_contain_text("지수 · 월")
+    chart.get_by_role("button", name="전년동월 대비(YoY)").click()
+    expect(chart.locator(".chart-title")).to_contain_text("전년동월 대비 증감률(%)")
+    expect(chart.get_by_text(re.compile(r"\d{4}년 \d+월 [+−-]\d+\.\d% → \d{4}년 \d+월 예측 [+−-]\d+\.\d%"))).to_be_visible()
+    chart.get_by_role("button", name="지수", exact=True).click()
+    expect(chart.locator(".chart-title")).to_contain_text("지수 · 월")
+    # 지역과 기간을 바꾸면 제목과 숫자가 따라 바뀐다 (1 · 3 · 6 · 12 · 24개월)
+    overview.get_by_label("지역").select_option("세종")
+    overview.get_by_role("button", name="24개월").click()
+    expect(overview.locator(".ol-title")).to_have_text("세종 · 최근 24개월 동향 및 전망")
+    expect(overview.locator(".ol-vlabel").first).to_have_text("동향 평가 · 최근 24개월")
+    expect(overview.locator(".ol-verdict strong").first).to_be_visible(timeout=SLOW)
+    page.screenshot(path=str(OUT / "home-overview.png"), full_page=True)
+    # 홈의 질문 칸 → KHMI에게 묻기
+    page.get_by_label("KHMI에게 질문하기").fill("서울 월세 앞으로 오를까?")
+    page.get_by_role("button", name="질문 보내기").click()
+    expect(page).to_have_url(re.compile(r"/ask\?q="))
+    expect(page.locator(".answer-head .chip", has_text="전망은 예측 모델 결과로만")).to_be_visible(timeout=SLOW)
+    # 부동산 데이터 › 시장 특이점
+    nav = page.locator("#site-nav")
+    nav.get_by_role("button", name="부동산 데이터 하위 메뉴 열기").click()
+    nav.get_by_role("link", name=re.compile("^시장 특이점")).click()
     expect(page).to_have_url(re.compile(r"/signals$"))
-    guide = page.locator(".guide")
-    expect(guide).to_contain_text("정책 담당자 시나리오")
-    expect(guide.locator("a[aria-current='step']")).to_have_text(re.compile("시장 특이점"))
+    expect(nav.locator(".nav-top[aria-current='page']")).to_have_text("부동산 데이터")
+    expect(page.locator(".subnav a[aria-current='page']")).to_have_text("시장 특이점")
     expect(page.locator(".heat-cell").first).to_be_visible(timeout=SLOW)
-    flagged = page.locator(".heat-cell.is-flag").first
-    flagged.click()
+    page.locator(".heat-cell.is-flag").first.click()
     expect(page.locator(".signal-item.is-on")).to_have_count(1)
-    guide.get_by_role("link", name=re.compile("정책 점검")).click()
+    # 부동산 정책 › 정책 기조와 대책
+    nav.get_by_role("button", name="부동산 정책 하위 메뉴 열기").click()
+    nav.get_by_role("link", name=re.compile("^정책 기조와 대책")).click()
     expect(page).to_have_url(re.compile(r"/policy$"))
-    expect(guide.locator("a[aria-current='step']")).to_have_text(re.compile("정책 점검"))
+    expect(nav.locator(".nav-top[aria-current='page']")).to_have_text("부동산 정책")
     expect(page.locator(".policy-pick").first).to_be_visible(timeout=SLOW)
     page.locator(".policy-pick", has_text="10·15 주택시장 안정화 대책").click()
     expect(page.locator("#detail-title")).to_have_text("10·15 주택시장 안정화 대책")
@@ -51,8 +85,11 @@ def basic_flow(page):
     page.get_by_label("정책 검색").fill("없는낱말zz")
     expect(page.get_by_text("찾는 정책이 없습니다")).to_be_visible()                      # 빈 결과
     page.get_by_label("정책 검색").fill("")
-    guide.get_by_role("button", name="안내 끄기").click()
-    expect(page.locator(".guide")).to_have_count(0)
+    # 부동산 정책 › 새 발표 모니터링 · 수집 출처 · 방법 (주소의 ?tab=)
+    page.locator(".subnav").get_by_role("link", name="새 발표 모니터링").click()
+    expect(page).to_have_url(re.compile(r"/policy/news\?tab=monitor$"))
+    expect(page.get_by_role("heading", level=1)).to_have_text("새 발표 모니터링")
+    expect(page.locator(".subnav a[aria-current='page']")).to_have_text("새 발표 모니터링")
 
 
 def region_flow(page):
@@ -171,10 +208,12 @@ def responsive(browser):
         page.wait_for_timeout(2500)
         no_overflow(page)
     page.goto(BASE + "/")
+    page.wait_for_timeout(4000)
+    page.screenshot(path=str(OUT / "mobile-home.png"), full_page=True)
     toggle = page.get_by_role("button", name="메뉴 열기")
     toggle.click()
     expect(page.locator("#site-nav")).to_be_visible()
-    page.locator("#site-nav").get_by_role("link", name="지역 비교").click()
+    page.locator("#site-nav").get_by_role("link", name=re.compile("^지역 비교")).click()
     expect(page).to_have_url(re.compile(r"/region/compare"))
     expect(page.locator("#site-nav")).to_be_hidden()                                      # 화면을 옮기면 메뉴가 닫힌다
     page.get_by_role("button", name="다크 모드로 바꾸기").click()
@@ -182,6 +221,10 @@ def responsive(browser):
     page.reload()
     assert page.evaluate("document.documentElement.dataset.theme") == "dark"
     page.screenshot(path=str(OUT / "mobile-dark-compare.png"))
+    page.set_viewport_size({"width": 1440, "height": 1000})
+    page.goto(BASE + "/")
+    page.wait_for_timeout(5000)
+    page.screenshot(path=str(OUT / "dark-home.png"), full_page=True)
     assert not errors, errors
     context.close()
 
@@ -195,7 +238,7 @@ def main():
         page = context.new_page()
         errors = []
         page.on("pageerror", lambda exc: errors.append(f"{page.url}: {exc}"))
-        steps = [("기본 흐름 (정책 담당자 시나리오)", lambda: basic_flow(page)), ("지역 흐름 (세종 · 보고서 · 비교 · 예측)", lambda: region_flow(page)),
+        steps = [("기본 흐름 (홈 Overview · 메뉴 · 특이점 · 정책)", lambda: basic_flow(page)), ("지역 흐름 (세종 · 보고서 · 비교 · 예측)", lambda: region_flow(page)),
                  ("그 밖의 화면", lambda: other_screens(page)), ("예외 흐름", lambda: alternative_flows(context)), ("반응형과 테마", lambda: responsive(browser))]
         failed = 0
         for name, run in steps:

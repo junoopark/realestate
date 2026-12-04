@@ -1,4 +1,4 @@
-// 지역 브리핑 › 지역 비교. 17개 시도를 같은 기준으로 견준다. 관점(월세 수익 · 거주 결정 · 공급·수요)을 고르면 그에 맞는 지표만 보여 준다.
+// 부동산 데이터 › 지역 비교. 17개 시도를 같은 기준으로 견준다. 관점(월세 수익 · 거주 결정 · 공급·수요)을 고르면 그에 맞는 지표만 보여 준다.
 // 숫자와 순위는 모두 서버가 계산한 값(/ai/regions/table)이다. 순위가 높다고 좋다는 뜻은 아니며, 어디를 고르라는 추천도 하지 않는다.
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -121,7 +121,7 @@ export function RegionCompare() {
           </div>
         </div>
       </div>
-      <SubNav of="/region" />
+      <SubNav of="data" />
       <div className="wrap section stack">
         {table.status === 'loading' && <div className="card"><Loading label="17개 시도의 지표를 계산하고 있습니다…" lines={6} /></div>}
         {table.status === 'error' && <div className="card"><ErrorBox message={table.message ?? ''} onRetry={table.reload} /></div>}
@@ -154,7 +154,7 @@ export function RegionCompare() {
                           })}
                         </dl>
                         <p className="row" style={{ marginTop: 8 }}>
-                          <Link to={`/region?region=${encodeURIComponent(region)}`} className="button small">지역 브리핑</Link>
+                          <Link to={`/region?region=${encodeURIComponent(region)}`} className="button small">지역별 동향</Link>
                           <Link to={`/region/report?region=${encodeURIComponent(region)}`} className="button small">검토 보고서</Link>
                         </p>
                       </div>
@@ -172,7 +172,7 @@ export function RegionCompare() {
                 <h2>알아 둘 점</h2>
                 <ul>
                   {table.data.notes.map((note) => <li key={note}>{note}</li>)}
-                  <li>어느 지역이 낫다는 판단이나 추천은 하지 않습니다. 정책 조건은 <Link to="/policy">정책 브리핑</Link>에서, 평소와 다른 움직임은 <Link to="/signals">시장 특이점</Link>에서 확인할 수 있습니다.</li>
+                  <li>어느 지역이 낫다는 판단이나 추천은 하지 않습니다. 정책 조건은 <Link to="/policy">정책 기조와 대책</Link>에서, 평소와 다른 움직임은 <Link to="/signals">시장 특이점</Link>에서 확인할 수 있습니다.</li>
                 </ul>
               </section>
             </div>

@@ -1,6 +1,7 @@
 # KHMI AI 화면 (React)
 
 KHMI AI의 화면이다. 전반기에 만든 KHMI 대시보드(`frontend/`)와 5주차 프로토타입(`w5-prototype/`)을 이 React 앱 하나로 합쳤다(2026-12-03).
+머리띠와 홈의 짜임은 팀원이 고친 KHMI 홈(정적 화면, PR #24)을 옮긴 것이다(2026-12-04): 메뉴 네 개(Home · 부동산 데이터 · 부동산 정책 · About)와 홈의 Overview · KHMI Dashboard · 지도.
 React 19, react-router 7, Vite, TypeScript로 만들었고 빌드 결과는 정적 파일이다. 차트와 지도는 라이브러리 없이 SVG로 직접 그린다.
 
 합친 방식과 주소 표는 [docs/통합-설계.md](../docs/통합-설계.md), 사용자 시나리오와 예외 흐름은 [docs/시나리오와-요구사항.md](../docs/시나리오와-요구사항.md)에 있다.
@@ -9,18 +10,18 @@ React 19, react-router 7, Vite, TypeScript로 만들었고 빌드 결과는 정�
 
 | 주소 | 화면 | 자료 |
 |---|---|---|
-| `/` | 홈: 질문창, 시나리오 4개, 이달의 시장(지도·특이점·정책) | 지표 묶음, `/ai/signals`, `/policies/ledger` |
-| `/region` | 지역 브리핑: AI 문장, 월세 예측, 지표 표, 2016년 이후 흐름과 정책 시점, 다른 시도와 비교, 전세·월세 비용 계산 | `/ai/region/facts`·`brief`, `/ai/forecast`, 지표 묶음 |
+| `/` | 홈: 질문 칸, Overview(지역·기간별 동향과 전망, 지수/전년동월 대비 차트), KHMI Dashboard, KHMI Insight, 시도별 가격 상승률 지도 | 지표 묶음, `/ai/region/facts`·`brief`, `/ai/forecast`, `/ai/signals`, `/policies`, `/policies/ledger` |
+| `/region` | 지역별 동향: AI 문장, 월세 예측, 지표 표, 2016년 이후 흐름과 정책 시점, 다른 시도와 비교, 전세·월세 비용 계산 | `/ai/region/facts`·`brief`, `/ai/forecast`, 지표 묶음 |
 | `/region/compare` | 지역 비교: 17개 시도를 관점(월세 수익 · 거주 결정 · 공급·수요)별 표로 | `/ai/regions/table` |
 | `/region/report` | 지역 검토 보고서: 지역 상황, 정책 현황, 주의할 점. 인쇄·복사 | `/ai/region/report` |
 | `/forecast` | 예측 지표: 아파트 월세 3개월, 80% 범위, 경보, 검증 결과 | `/ai/forecast` |
 | `/signals` | 시장 특이점: 지표 × 지역 열지도와 목록, AI 요약 | `/ai/signals`·`/ai/signals/brief` |
-| `/policy` | 정책 브리핑: 기조 지수, 분야별 흐름, 대책별 AI 브리핑과 점검 지표 | `/policies/ledger`, `/ai/policy/brief` |
-| `/policy/news` | 새 발표(자동 요약)와 수집 현황 | `/policies`, `/policies/monitor` |
+| `/policy` | 정책 기조와 대책: 기조 지수, 분야별 흐름, 대책별 AI 브리핑과 점검 지표 | `/policies/ledger`, `/ai/policy/brief` |
+| `/policy/news` | 주요 정책 정리(자동 요약). `?tab=monitor` 새 발표 모니터링, `?tab=sources` 수집 출처 · 방법 | `/policies`, `/policies/monitor` |
 | `/policy/history` | 최근 10년 정책 히스토리 | `/policies/history` |
 | `/policy/zones` | 시기별 규제지역 지도 (시군구) | `/zones` |
 | `/dashboard`, `/dashboard/:driver` | 지표 대시보드: 6개 동인의 전체 지표, 시도 비교, 내려받기 | 지표 묶음 |
-| `/ask` | AI 챗봇: 근거 번호가 붙은 답 | `/ai/ask` |
+| `/ask` | KHMI에게 묻기(AI 챗봇): 근거 번호가 붙은 답 | `/ai/ask` |
 | `/about`, `/learn`, `/usage` | 소개(아키텍처·품질), 부동산 기초, 이용 통계 | `/knowledge`, `/usage`, 수집 상태 |
 | `/classic/…` | 통합 전의 정적 화면 (전반기 대시보드, 발표 자료, API 실습) | `frontend/` 를 빌드 전에 복사 |
 
@@ -78,10 +79,9 @@ web/
    │  ├─ useApi.ts          불러오는 중 · 오류 · 빈 결과 · 다시 받는 중 상태
    │  ├─ bundle.ts          지표 묶음. 브라우저에 보관해 서버에 닿지 않아도 그린다
    │  ├─ series.ts          시계열 계산 (전년동기 대비, 잠정값, 해설 문장)
-   │  ├─ scenarios.ts       사용자 시나리오 4개와 안내 줄
    │  ├─ auth.ts · export.ts 로그인(Supabase, 누를 때 받는다)과 내려받기(CSV·XLSX)
    │  └─ telemetry.ts · theme.ts · format.ts · scale.ts · text.ts
-   ├─ components/           머리띠·안내 줄(Layout), 상태 표시(States), 꺾은선(LineChart), 시도 지도(SidoMap), 내려받기, 로그인
+   ├─ components/           머리띠·메뉴·하위 메뉴 줄(Layout), 상태 표시(States), 꺾은선(LineChart), 시도 지도(SidoMap), 내려받기, 로그인
    ├─ pages/                주소별 화면 15개
    └─ data/                 동인·변수 설명, 시도·시군구 경계(통계청 SGIS 2018)
 ```
@@ -94,7 +94,7 @@ npm run build    # 타입 검사 + 빌드 (dist/)
 ```
 
 - 서버 테스트: 저장소 루트에서 `python -m pytest tests/backend` (네트워크와 모델 없이 돈다).
-- 화면 흐름: 서버와 화면을 띄운 뒤 저장소 루트에서 `python tests/ui_app.py`. 기본 흐름(시나리오 순서), 예외 흐름(서버 장애·자료 없음·AI 문장 대체·요청 한도·받아 둔 자료), 휴대전화 폭과 다크 모드를 실제 브라우저로 본다. playwright 와 Edge 가 필요하다.
+- 화면 흐름: 서버와 화면을 띄운 뒤 저장소 루트에서 `python tests/ui_app.py`. 기본 흐름(홈 Overview와 메뉴 네 개), 예외 흐름(서버 장애·자료 없음·AI 문장 대체·요청 한도·받아 둔 자료), 휴대전화 폭과 다크 모드를 실제 브라우저로 본다. playwright 와 Edge 가 필요하다.
 - 모델·프롬프트·검증 기록: [docs/ai-log.md](../docs/ai-log.md).
 
 ## 배포 (Vercel)

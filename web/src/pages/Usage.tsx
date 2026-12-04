@@ -106,7 +106,7 @@ export function Usage() {
           </div>
         </div>
       </div>
-      <SubNav of="/about" />
+      <SubNav of="about" />
       <div className="wrap section">
         {usage.status === 'loading' && <div className="card"><Loading label="이용 통계를 불러오고 있습니다…" lines={4} /></div>}
         {usage.status === 'error' && <div className="card"><ErrorBox message={usage.message ?? ''} onRetry={usage.reload} /></div>}

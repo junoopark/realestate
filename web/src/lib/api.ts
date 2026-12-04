@@ -4,7 +4,8 @@ import type { Bundle } from './series'
 
 export const SIDO = ['서울', '부산', '대구', '인천', '광주', '대전', '울산', '세종', '경기', '강원', '충북', '충남', '전북', '전남', '경북', '경남', '제주'] as const
 export type Sido = (typeof SIDO)[number]
-export const WINDOWS = [3, 6, 12] as const
+/** 동향을 볼 기간(개월). 서버(region_brief.WINDOWS)와 같은 값이다. */
+export const WINDOWS = [1, 3, 6, 12, 24] as const
 export type WindowMonths = (typeof WINDOWS)[number]
 export const isSido = (value: string | null | undefined): value is Sido => (SIDO as readonly string[]).includes(value ?? '')
 
@@ -190,6 +191,8 @@ export type ForecastRegion = {
   hi: number | null
   confidence: string | null
   alert: 'up' | 'mid' | 'down' | null
+  /** 예측 변화율을 월평균으로 읽은 한 낱말 (동향 평가와 같은 눈금). */
+  word?: string | null
   path: { period: string; point: number | null; lo: number | null; hi: number | null }[]
   history: { periods: string[]; values: (number | null)[] }
   backtest: { mae: number | null; baseline_mae: number | null; skill: number | null; coverage80: number | null; n: number }

@@ -1,8 +1,9 @@
-// 지표 대시보드: Overview(동인별 대표 지표)와 6개 동인 화면. 기존 KHMI 대시보드(frontend/js/factors.js)를 옮겼다.
+// 부동산 데이터 › 지표 대시보드: Overview(동인별 대표 지표)와 6개 동인 화면. 기존 KHMI 대시보드(frontend/js/factors.js)를 옮겼다.
 // 값은 모두 /indicators/bundle?set=all (DB)에서 읽고, 동인·변수 설명은 데이터사전(data/drivers.json)에서 읽는다.
 import { useRef, useState } from 'react'
-import { Link, NavLink, useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { DownloadButton } from '../components/Download'
+import { SubNav } from '../components/Layout'
 import { LineChart } from '../components/LineChart'
 import { Empty, ErrorBox, Loading } from '../components/States'
 import dictionary from '../data/drivers.json'
@@ -266,18 +267,6 @@ function sourceNote(bundle: Bundle) {
   return `자료: KHMI DB(Supabase) — DFMBA 전처리본${base ? `(${base})` : ''} 기본 패널 + Open API 매일 갱신 ${live.count}개 계열${live.lastFetched ? `(마지막 수집 ${live.lastFetched.slice(0, 10)})` : ''}.`
 }
 
-function DashNav() {
-  return (
-    <nav className="subnav no-print" aria-label="지표 대시보드 하위 메뉴">
-      <div className="wrap">
-        <span className="subnav-label">지표 대시보드</span>
-        <NavLink to="/dashboard" end>Overview</NavLink>
-        {DRIVERS.map((driver) => <NavLink key={driver.id} to={`/dashboard/${driver.id}`} title={driver.name}>{NUMS[driver.no - 1]} {driver.short}</NavLink>)}
-      </div>
-    </nav>
-  )
-}
-
 function Overview({ bundle, view, update }: { bundle: Bundle; view: View; update: (patch: Partial<View>) => void }) {
   return (
     <div className="wrap">
@@ -356,12 +345,12 @@ export function Dashboard() {
       <div className="page-head">
         <div className="wrap">
           <div>
-            <h1>{driver ? `${NUMS[driver.no - 1]} ${driver.name}` : '지표 대시보드'}</h1>
+            <h1>{driver ? `${NUMS[driver.no - 1]} ${driver.name}` : '부동산 데이터'}</h1>
             <p>{driver ? `${driver.question} · ${driver.scope}` : '임대시장에 영향을 주는 지표를 6개 동인으로 나누어, 동인마다 대표 지표 하나를 서울 기준으로 보여 줍니다. 전체 지표는 동인을 골라 봅니다.'}</p>
           </div>
         </div>
       </div>
-      <DashNav />
+      <SubNav of="data" />
       {(state.status === 'cached' || state.status === 'stale') && (
         <div className="wrap section">
           {state.status === 'stale'
