@@ -5,6 +5,7 @@
 부르는 쪽은 규칙으로 만든 문장으로 대신한다.
 """
 
+import json
 import logging
 import os
 import time
@@ -31,6 +32,18 @@ class LLMError(Exception):
         super().__init__(message)
         self.retry = retry
         self.rate_limited = rate_limited
+
+
+def _reason(exc: OpenAIError) -> str:
+    """모델 서버가 돌려준 거절 사유(오류 종류·상태 코드·응답 본문). 키·주소는 들어 있지 않다.
+
+    화면에는 오류 종류만 보이므로, 운영 서버에서 왜 거절됐는지는 이 로그로 확인한다
+    (2026-12-05 운영 서버에서만 BadRequestError 가 나 원인을 보려고 추가).
+    """
+    status = getattr(exc, "status_code", None)
+    body = getattr(exc, "body", None)
+    detail = json.dumps(body, ensure_ascii=False) if body is not None else str(exc)
+    return f"{type(exc).__name__} status={status} {detail[:500]}"
 
 
 def configured() -> bool:
@@ -60,6 +73,7 @@ def embed(texts: list[str], kind: str, titles: list[str] | None = None) -> list[
     try:
         response = _client().embeddings.create(model=embed_model(), input=inputs, dimensions=EMBED_DIM)
     except OpenAIError as exc:
+        logger.warning("embedding call failed: %s", _reason(exc))
         raise LLMError(f"임베딩 호출 실패 ({type(exc).__name__})", rate_limited=isinstance(exc, RateLimitError)) from exc
     # 결과는 입력 순서대로 온다. Gemini 의 호환 주소는 첫 항목의 index 를 비워 보내므로(None) index 로 정렬하지 않는다.
     # 2026-11-29 에 묶음 요청과 낱개 요청의 벡터가 순서대로 같은 것을 확인했다.
@@ -105,6 +119,7 @@ def ask_json(messages: list[dict], schema: type[BaseModel], *, max_tokens: int =
             **({"reasoning_effort": effort} if effort else {}),
         )
     except OpenAIError as exc:
+        logger.warning("chat call failed: %s", _reason(exc))
         raise LLMError(f"모델 호출 실패 ({type(exc).__name__})", rate_limited=isinstance(exc, RateLimitError)) from exc
     choice = response.choices[0]
     content = choice.message.content or ""
