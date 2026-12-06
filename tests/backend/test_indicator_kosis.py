@@ -73,13 +73,20 @@ def test_age_reader_bands_and_share():
         assert out == [("서울", "2026-08", v)], sid
 
 
-def test_name_reader_ytd_ratio_and_merged_region_dropped():
+def test_name_reader_ytd_ratio_and_merged_region_kept_apart():
     cum = [row(p, "x", v, C1_NM=n, ITM_ID="13103871090T1")
            for p, n, v in (("202601", "서울", 100), ("202602", "서울", 250), ("202604", "서울", 400),
-                           ("202607", "전남광주", 999), ("202607", "수도권", 5000))]
-    out, _ = read(FakeKosis({"DT_MLTM_1948": cum}), get_spec("V021"), "2026-02", "2026-07")
-    # 1월은 누계 그대로, 2월은 차감, 3월 누계가 없으면 4월은 비운다. 통합·권역 행은 버린다
-    assert sorted(out) == [("서울", "2026-01", 100), ("서울", "2026-02", 150)]
+                           ("202605", "광주광역시", 50), ("202606", "광주광역시", 80), ("202605", "전라남도", 70), ("202606", "전라남도", 90),
+                           ("202607", "전남광주통합특별시", 999), ("202608", "전남광주통합특별시", 1100), ("202607", "수도권", 5000))]
+    out, _ = read(FakeKosis({"DT_MLTM_1948": cum}), get_spec("V021"), "2026-02", "2026-08")
+    got = {(r, p): v for r, p, v in out}
+    # 1월은 누계 그대로, 2월은 차감, 3월 누계가 없으면 4월은 비운다. 권역 행은 버린다
+    assert got[("서울", "2026-01")] == 100 and got[("서울", "2026-02")] == 150 and ("서울", "2026-04") not in got
+    # 통합 뒤: 지역 '전남광주'로 따로 둔다. 첫 달의 전월 누계는 광주 + 전남(80 + 90)
+    assert got[("전남광주", "2026-07")] == 999 - 170 and got[("전남광주", "2026-08")] == 101
+    assert not any(r == "수도권" for r, _ in got)
+    # merged_gj 가 없는 표(지역소득 등)는 통합 행을 버린다
+    assert not get_spec("V015.2").params.get("merged_gj")
     grdp = [row("2024", "00", 45000, C1_NM="전국", ITM_ID="T1"), row("2024", "11", 54000, C1_NM="서울특별시", ITM_ID="T1"),
             row("2024", "11", 26000, C1_NM="서울특별시", ITM_ID="T3")]
     out, _ = read(FakeKosis({"DT_1C96": grdp}), get_spec("V015.2"), "2016", "2026")

@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, SmallInteger, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.session import Base
@@ -207,3 +207,39 @@ class AiOutput(Base):
     scope: Mapped[str] = mapped_column(String(80), index=True)
     payload: Mapped[dict] = mapped_column(JSON)
     created_at: Mapped[str] = mapped_column(String(40))
+
+
+# ── 연구 모형 예측: GitHub Actions 가 model/ 로 학습·예측해 올린 결과 (database/migrations/007_forecast_research.sql) ──
+
+
+class ForecastRun(Base):
+    """연구 모형 실행 1회 = 1행. 화면은 status='active' 인 1건만 읽는다. 같은 (모형 판, 입력표 지문)은 다시 쓰지 않는다."""
+    __tablename__ = "forecast_runs"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    model_version: Mapped[str] = mapped_column(String(40))                 # dfmba10-e2-w4
+    decision_month: Mapped[str] = mapped_column(String(7))                 # 2026-11
+    base_period: Mapped[str] = mapped_column(String(7))                    # 2026-10 (마지막 공표 지수)
+    input_sha256: Mapped[str] = mapped_column(String(64))                  # 입력표 지문
+    code_commit: Mapped[str | None] = mapped_column(String(40))
+    status: Mapped[str] = mapped_column(String(12), index=True)            # active · superseded
+    payload: Mapped[dict] = mapped_column(JSON)                            # 결과 JSON 전체 (khmi-research-forecast/1)
+    created_at: Mapped[str] = mapped_column(String(40))
+    __table_args__ = (UniqueConstraint("model_version", "input_sha256", name="uq_forecast_runs_version_input"),)
+
+
+class ForecastBacktest(Base):
+    """백테스트 1칸 = 1행: 결정월 t 에 h개월 뒤를 예측한 값과 실제. 실행을 지우면 함께 지운다."""
+    __tablename__ = "forecast_backtests"
+    run_id: Mapped[int] = mapped_column(ForeignKey("forecast_runs.id", ondelete="CASCADE"), primary_key=True)
+    h: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    t: Mapped[str] = mapped_column(String(7), primary_key=True)            # 결정월
+    region: Mapped[str] = mapped_column(String(10), primary_key=True)
+    y: Mapped[float] = mapped_column(Float)                                # 실제 h개월 변화율(%)
+    e2: Mapped[float | None] = mapped_column(Float)                        # 공개하는 예측(E2)
+    e1: Mapped[float | None] = mapped_column(Float)                        # 트리 3개 평균
+    ar: Mapped[float | None] = mapped_column(Float)                        # 비교용 AR(Ridge)
+    trend: Mapped[float | None] = mapped_column(Float)                     # 단순추세(h × 직전 1개월 변화)
+    p_up: Mapped[float | None] = mapped_column(Float)
+    p_down: Mapped[float | None] = mapped_column(Float)
+    y_up: Mapped[int] = mapped_column(SmallInteger)                        # 실제 급등(+1% 이상) 1/0
+    y_down: Mapped[int] = mapped_column(SmallInteger)                      # 실제 급락(−1% 이하) 1/0

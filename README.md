@@ -130,6 +130,8 @@ KHMI AI는 흩어져 있는 주택시장 공공 통계와 정책 발표를 한�
 | GET | `/ai/region/report` | 지역 검토 보고서 |
 | GET | `/ai/signals` · `/ai/signals/brief` | 시장 특이점 목록과 열지도 · AI 요약 |
 | GET | `/ai/forecast` | 아파트 월세 3개월 예측과 검증 결과 (LLM 호출 없음) |
+| GET | `/ai/forecast/research` · `/ai/forecast/research/backtest` | 연구 모형(DFMBA 10차) 3·6개월 전망 · 지난 예측과 실제 (GitHub Actions 가 학습·예측해 올린 결과) |
+| GET · POST | `/ai/forecast/research/meta` · `/ai/forecast/research/runs` | 연구 모형 실행 지문 · 결과 올리기(관리자) |
 | GET | `/ai/policy/brief` | 주요 대책의 AI 브리핑 |
 | POST | `/ai/ask` | AI 챗봇. 근거 번호가 붙은 답, 또는 "찾지 못함" |
 | GET | `/ai/rag/status` | 챗봇이 검색하는 자료의 색인 상태 |

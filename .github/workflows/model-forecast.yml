@@ -1,0 +1,84 @@
+name: Research model forecast
+
+# 하루 1회(KST 10:30, 지표 수집 09:40 뒤). 연구 모형(DFMBA 10차, model/)으로 월세통합가격지수 3·6개월 전망을 만든다.
+#  1) 서비스 지표 패널(GET /indicators/bundle?set=all, 공개 API)로 입력표를 만들고 지문(sha256)을 잰다.
+#  2) GET /ai/forecast/research/meta 의 지문과 같으면 끝낸다(학습하지 않음). 실제 학습은 지수가 새로 나오거나 자료가 고쳐진 날만.
+#  3) 다르면 결정월마다 다시 학습하는 백테스트와 최신 결정월 예측(4코어 20분 안팎) → POST /ai/forecast/research/runs.
+#  실패하면 올리지 않으므로 화면은 마지막 정상 결과를 계속 보여 준다. 결과 파일은 artifact 로도 남긴다(30일).
+# 비밀값(저장소): POLICY_API_BASE_URL (예: https://realestate-xxxx.onrender.com), POLICY_ADMIN_TOKEN — 지표 수집과 공용. 새 비밀값 없음.
+# DATABASE_URL 과 외부 API 키는 저장소에 두지 않는다(결과는 API 서버를 거쳐 저장).
+
+on:
+  workflow_dispatch:
+    inputs:
+      force:
+        description: '입력표가 화면의 실행과 같아도 다시 학습해 올리기'
+        type: boolean
+        default: false
+      quick:
+        description: '점검용: 나무 100개로 빨리 돌리고 올리지 않음(artifact 만)'
+        type: boolean
+        default: false
+  schedule:
+    - cron: '30 1 * * *'   # 01:30 UTC = 10:30 KST
+
+permissions:
+  contents: read
+
+concurrency:
+  group: model-forecast
+  cancel-in-progress: false
+
+jobs:
+  forecast:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: model/requirements.txt
+
+      - name: Install model dependencies (pinned — tree splits depend on library versions)
+        run: python -m pip install -r model/requirements.txt
+
+      - name: Build inputs, train and forecast, upload when inputs changed
+        env:
+          POLICY_API_BASE_URL: ${{ secrets.POLICY_API_BASE_URL }}
+          POLICY_ADMIN_TOKEN: ${{ secrets.POLICY_ADMIN_TOKEN }}
+          INPUT_FORCE: ${{ github.event.inputs.force }}
+          INPUT_QUICK: ${{ github.event.inputs.quick }}
+        run: |
+          base="${POLICY_API_BASE_URL%/}"
+          if [ -z "$base" ] || [ -z "$POLICY_ADMIN_TOKEN" ]; then
+            echo "::notice::Skipped: configure POLICY_API_BASE_URL and POLICY_ADMIN_TOKEN repository secrets."
+            exit 0
+          fi
+          case "$base" in
+            https://*) ;;
+            *) echo "::error::POLICY_API_BASE_URL must be an HTTPS API base URL."; exit 1 ;;
+          esac
+          # Render 무료 플랜이 잠들어 있을 수 있다 — 번들을 받기 전에 먼저 깨운다(최대 90초)
+          for i in 1 2 3 4 5 6; do
+            curl -fsS -o /dev/null --max-time 30 "$base/health" && break
+            sleep 15
+          done
+          args=(--bundle "$base/indicators/bundle?set=all" --out model-output)
+          if [ "$INPUT_QUICK" = "true" ]; then
+            args+=(--quick)
+          else
+            args+=(--api "$base")
+            if [ "$INPUT_FORCE" = "true" ]; then args+=(--force); fi
+          fi
+          python -m model.run "${args[@]}"
+
+      - name: Keep result files
+        if: always() && hashFiles('model-output/*.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: model-output
+          path: model-output/
+          retention-days: 30

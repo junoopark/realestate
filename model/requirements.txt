@@ -1,0 +1,7 @@
+# 연구 모형 운영 코드(model/) 실행 환경. 버전은 DFMBA requirements_10차.txt 와 같게 맞춘다(학습 결과 재현).
+# 설치: pip install -r model/requirements.txt   (python 3.11~3.12, Windows 는 실행 시 PYTHONUTF8=1)
+pandas==2.3.3
+numpy==1.26.4
+requests==2.32.5
+scikit-learn==1.7.1
+xgboost==3.1.2
