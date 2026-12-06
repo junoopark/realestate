@@ -52,8 +52,11 @@ def main():
         source = {"input": Path(args.values).name}
     else:
         bundle = panel.load_bundle(args.bundle)
-        table = inputs.build_inputs(bundle)
+        notes = {}
+        table = inputs.build_inputs(bundle, notes=notes)
         source = {"input": "indicators/bundle?set=all", "bundle_generated": bundle.get("generated")}
+        if notes:       # 광주·전남 통합 뒤 통합값을 비중으로 나눈 변수: {변수: {share_gwangju, months}}
+            source["gj_split"] = {v: {"share_gwangju": round(i["share_gwangju"], 6), "months": i["months"]} for v, i in notes.items()}
     source.update({"repo": "realestate", "commit": git_commit(), "input_sha256": fingerprint(table)})
 
     result, backtests = predict.forecast(table, source=source, decision_month=args.decision_month, quick=args.quick,

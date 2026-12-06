@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.db.models import IndicatorFetchLog, IndicatorObservation, IndicatorVariable
 from app.services.indicator_registry import REGISTRY, SOURCES, IndicatorSpec, enabled_specs, get_spec, specs_for_var
-from app.services.regions import SEOUL_GU, SIDO, normalize_sido, parse_rone_region
+from app.services.regions import GJ_MERGED, GWANGJU_GU, SEOUL_GU, SIDO, normalize_sido, parse_rone_region
 
 log = logging.getLogger(__name__)
 
@@ -82,6 +82,22 @@ def _rone_region(spec: IndicatorSpec, row: dict) -> str | None:
     return sido
 
 
+def _restore_gj(values: dict, totals: dict, parts: dict) -> None:
+    """2026-07 광주·전남 통합 뒤 R-ONE 건수 표(거래현황·미분양)는 '전남광주' 합계와 그 아래 구·시군만 준다('(구)광주' 는 빈 값).
+    광주 = 광주 5개 구 합계, 전남 = 통합 − 광주 로 복원한다(주민등록 표의 restore_gwangju_jeonnam 과 같은 방식).
+    0 인 구의 행이 없는 표(미분양)는 하위 행 합계가 통합값과 같을 때만 빠진 구를 0 으로 본다. 복원하지 못한 달은 통합값만 남긴다."""
+    for period, total in totals.items():
+        values[(GJ_MERGED, period)] = total
+        if ("광주", period) in values or ("전남", period) in values:
+            continue
+        kids = parts.get(period, {})
+        gwangju = [kids.get(g) for g in GWANGJU_GU]
+        if any(v is None for v in gwangju) and not (kids and abs(sum(kids.values()) - total) <= max(0.5, abs(total) * 1e-6)):
+            continue
+        g = sum(v or 0.0 for v in gwangju)
+        values[("광주", period)], values[("전남", period)] = g, total - g
+
+
 def _rone_rows(client, spec: IndicatorSpec, start: str, end: str, keep_gu=None, **_) -> tuple[list[tuple], str | None]:
     from app.services.rone_client import to_period
     p = spec.params
@@ -98,16 +114,28 @@ def _rone_rows(client, spec: IndicatorSpec, start: str, end: str, keep_gu=None, 
         if len(items) > 1:
             log.warning("%s: 항목이 여러 개라 첫 항목 '%s' 을 씁니다 (%s). registry 의 item 으로 고정하세요.", spec.id, chosen, items)
     values: dict[tuple, float] = {}
+    gj_total: dict[str, float] = {}
+    gj_parts: dict[str, dict] = {}
     for r in raw:
         if chosen is not None and str(r.get("ITM_NM", "")).strip() != chosen:
             continue
+        value = _to_float(r.get("DTA_VAL"))
+        if p.get("restore_gj") and value is not None:
+            parts = "".join(str(r.get("CLS_FULLNM") or "").split()).split(">")
+            if parts[0] == GJ_MERGED:
+                period = to_period(r.get("WRTTIME_IDTFR_ID", ""), cycle)
+                if len(parts) == 1 or parts[1] == "계":
+                    gj_total[period] = value
+                elif not parts[1].startswith("(구)"):
+                    gj_parts.setdefault(period, {})[parts[1]] = value
         region = _rone_region(spec, r)
         if region is None:
             continue
-        value = _to_float(r.get("DTA_VAL"))
         if value is None:
             continue
         values[(region, to_period(r.get("WRTTIME_IDTFR_ID", ""), cycle))] = value
+    if p.get("restore_gj"):
+        _restore_gj(values, gj_total, gj_parts)
     if p.get("zero_fill_gu"):
         # 미분양처럼 0 인 구는 행이 아예 없다. 그 달 서울 25개 구 합계가 서울 값과 같으면 빠진 구는 0 이다 (DFMBA 전처리와 같은 규칙)
         for period in {pp for _, pp in values}:

@@ -30,6 +30,7 @@ TARGET = {"var": "V001", "series": "월세통합가격지수(구지수연결)", 
           "derive": "", "rescale": False}
 TARGET_COLUMNS = ["R_last", "past1", "past3", "past6", "G3", "r3", "G6", "r6"]
 FREQ = {"M": "M", "Q": "Q", "A": "Y"}
+GJ_MERGED_FROM, GJ_SHARE_FROM = "2026-07", "2025-07"     # 광주·전남 통합 공표 시작 달, 나눌 비중을 재는 첫 달(통합 전 12개월)
 
 
 def load_features() -> pd.DataFrame:
@@ -75,8 +76,31 @@ def _panel_table(spec, bundle: dict) -> pd.DataFrame | None:
     return panel.series(bundle, var, spec["series"], "nation" if scope == "nation" else scope)
 
 
-def base_table(spec, bundle: dict, supplement: dict[str, pd.DataFrame]) -> pd.DataFrame:
-    """변환 전 원자료 표(행 = PeriodIndex, 열 = 지역): supplement_until 까지는 보완 자료, 그 뒤는 패널."""
+def split_gj(table: pd.DataFrame, merged: pd.Series | None) -> tuple[pd.DataFrame, dict]:
+    """광주·전남 통합(2026-07) 뒤 통합값만 나오는 달을 통합 전 12개월(2025-07~2026-06) 두 지역 합계 중 광주 비중으로 나눈다.
+    두 지역이 이미 있는 달은 건드리지 않는다. table 행 = 기간 문자열('2026-07'), 둘째 값 = {비중, 나눈 달}."""
+    if merged is None or merged.dropna().empty or not {"광주", "전남"} <= set(table.columns):
+        return table, {}
+    before = table.loc[[p for p in table.index if GJ_SHARE_FROM <= p < GJ_MERGED_FROM], ["광주", "전남"]].sum(min_count=1)
+    if before.isna().any() or before.sum() <= 0:
+        return table, {}
+    share = float(before["광주"] / before.sum())
+    out = table.copy()
+    months = []
+    for period, value in merged.dropna().items():
+        if period < GJ_MERGED_FROM:
+            continue
+        if period not in out.index:
+            out.loc[period] = np.nan
+        if pd.isna(out.at[period, "광주"]) and pd.isna(out.at[period, "전남"]):
+            out.at[period, "광주"], out.at[period, "전남"] = value * share, value * (1 - share)
+            months.append(period)
+    return out.sort_index(), {"share_gwangju": share, "months": months}
+
+
+def base_table(spec, bundle: dict, supplement: dict[str, pd.DataFrame], notes: dict | None = None) -> pd.DataFrame:
+    """변환 전 원자료 표(행 = PeriodIndex, 열 = 지역): supplement_until 까지는 보완 자료, 그 뒤는 패널.
+    notes 를 주면 광주·전남 비중 분할 내역을 변수별로 적는다."""
     if spec["derive"] == "v078_events":
         return load_v078()
     freq = spec["freq"]
@@ -84,6 +108,10 @@ def base_table(spec, bundle: dict, supplement: dict[str, pd.DataFrame]) -> pd.Da
     parts = []
     supp = supplement.get(spec["var"])
     table = _panel_table(spec, bundle)
+    if table is not None and spec["var"] in panel.GJ_MERGED_VARS:
+        table, info = split_gj(table, panel.gj_merged(bundle, spec["var"]))
+        if info.get("months") and notes is not None:
+            notes[spec["var"]] = info
     if table is not None and supp is not None and spec.get("rescale"):
         # 패널 계열이 보완 자료와 다른 기준으로 연결된 경우(V074): 겹치는 기간의 비율 중앙값으로 보완 자료 기준에 맞춘다
         both = [p for p in table.index if p in supp.index]
@@ -132,8 +160,8 @@ def feature_values(spec, base: pd.DataFrame, hh: pd.DataFrame, pop: pd.DataFrame
     return values.reindex(columns=REGIONS)
 
 
-def build_inputs(bundle: dict, start: pd.Period = BUFFER_START) -> pd.DataFrame:
-    """서비스 패널로 만든 입력표. 열 구성과 순서는 연구 입력표와 같다."""
+def build_inputs(bundle: dict, start: pd.Period = BUFFER_START, notes: dict | None = None) -> pd.DataFrame:
+    """서비스 패널로 만든 입력표. 열 구성과 순서는 연구 입력표와 같다. notes 를 주면 광주·전남 비중 분할 내역을 적는다."""
     features = load_features()
     supplement = load_supplement()
     R = base_table(TARGET, bundle, supplement)
@@ -145,7 +173,7 @@ def build_inputs(bundle: dict, start: pd.Period = BUFFER_START) -> pd.DataFrame:
 
     columns = target_values(R, months)
     for _, spec in features.iterrows():
-        columns[spec["column"]] = feature_values(spec, base_table(spec, bundle, supplement), hh, pop, months)
+        columns[spec["column"]] = feature_values(spec, base_table(spec, bundle, supplement, notes), hh, pop, months)
 
     table = pd.DataFrame({
         "region": np.repeat(REGIONS, len(months)),

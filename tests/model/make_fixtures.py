@@ -50,6 +50,8 @@ def main():
     keep = [m for m in bundle["metrics"] if any(m["var"] == v and m["scope"] == s and c in m["column"] for v, c, s in used)]
     OUT.mkdir(exist_ok=True)
     slim = {"generated": bundle.get("generated"), "set": bundle.get("set"), "metrics": keep}
+    if bundle.get("gj_merged"):       # 광주·전남 통합값(API 로 받을 때만 있다)
+        slim["gj_merged"] = bundle["gj_merged"]
     write_gz("bundle.json.gz", json.dumps(slim, ensure_ascii=False, separators=(",", ":")))
     print(f"bundle.json.gz: 계열 {len(keep)}개 (번들 생성 {bundle.get('generated')})")
 

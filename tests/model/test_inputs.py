@@ -119,3 +119,78 @@ def test_series_lookup_must_be_unique():
     with pytest.raises(panel.PanelError):
         panel.series(bundle, "V074", "소득", "nation")
     assert panel.series(bundle, "V074", "신계열연결", "nation").iloc[0, 0] == 1.0
+
+
+def _gj_table(months, gwangju, jeonnam):
+    return pd.DataFrame({"서울": 10.0, "광주": gwangju, "전남": jeonnam}, index=[str(m) for m in months])
+
+
+def test_split_gj_uses_share_of_twelve_months_before_merger():
+    months = pd.period_range("2025-01", "2026-08", freq="M")
+    before = [m < pd.Period("2026-07", "M") for m in months]
+    # 2025-01~06 은 비중 계산에서 빠진다(광주 몫이 컸던 시기) → 2025-07~2026-06 비중 1 : 3 = 0.25
+    gwangju = [9.0 if m < pd.Period("2025-07", "M") else 1.0 if b else np.nan for m, b in zip(months, before)]
+    jeonnam = [3.0 if b else np.nan for b in before]
+    table = _gj_table(months, gwangju, jeonnam)
+    table.loc["2026-08", ["광주", "전남"]] = [5.0, 6.0]          # 이미 두 지역 값이 있는 달은 그대로
+    merged = pd.Series({"2026-06": 99.0, "2026-07": 8.0, "2026-08": 4.0, "2026-09": 10.0})
+    out, info = inputs.split_gj(table, merged)
+    assert info["share_gwangju"] == pytest.approx(0.25) and info["months"] == ["2026-07", "2026-09"]
+    assert out.loc["2026-07", ["광주", "전남"]].tolist() == pytest.approx([2.0, 6.0])
+    assert out.loc["2026-08", ["광주", "전남"]].tolist() == [5.0, 6.0]
+    assert out.loc["2026-09", ["광주", "전남"]].tolist() == pytest.approx([2.5, 7.5])
+    assert np.isnan(out.loc["2026-09", "서울"]) and out.loc["2026-06", "광주"] == 1.0   # 통합 전 달은 손대지 않음
+    assert list(out.index) == sorted(out.index)
+
+
+def test_split_gj_skips_without_merged_values_or_base_share():
+    months = pd.period_range("2025-07", "2026-07", freq="M")
+    table = _gj_table(months, [1.0] * 12 + [np.nan], [3.0] * 12 + [np.nan])
+    assert inputs.split_gj(table, None) == (table, {})
+    zero = _gj_table(months, [0.0] * 12 + [np.nan], [0.0] * 12 + [np.nan])
+    out, info = inputs.split_gj(zero, pd.Series({"2026-07": 5.0}))
+    assert info == {} and np.isnan(out.loc["2026-07", "광주"])
+
+
+def test_base_table_splits_merged_construction_counts_and_notes_it():
+    spec = inputs.load_features().set_index("var").loc["V021"].to_dict() | {"var": "V021"}
+    periods = [str(m) for m in pd.period_range("2025-07", "2026-07", freq="M")]
+    metric = {"var": "V021", "scope": "sido", "column": "V021_아파트인허가_호", "freq": "M", "periods": periods,
+              "series": {"서울": [100.0] * 13, "광주": [10.0] * 12 + [None], "전남": [30.0] * 12 + [None]}}
+    notes = {}
+    out = inputs.base_table(spec, {"metrics": [metric], "gj_merged": {"V021": {"2026-07": 80.0}}}, {}, notes)
+    assert out.loc[pd.Period("2026-07", "M"), ["광주", "전남"]].tolist() == pytest.approx([20.0, 60.0])
+    assert notes == {"V021": {"share_gwangju": pytest.approx(0.25), "months": ["2026-07"]}}
+    plain = inputs.base_table(spec, {"metrics": [metric]}, {})
+    assert np.isnan(plain.loc[pd.Period("2026-07", "M"), "광주"])
+
+
+class _Resp:
+    def __init__(self, status, data=None):
+        self.status_code, self._data = status, data
+
+    def raise_for_status(self):
+        pass
+
+    def json(self):
+        return self._data
+
+
+def test_load_bundle_from_api_attaches_merged_values(monkeypatch):
+    calls = []
+
+    def fake_get(url, params=None, timeout=None, headers=None):
+        calls.append((url, params))
+        if url.endswith("/indicators/bundle?set=all"):
+            return _Resp(200, {"generated": "g", "metrics": []})
+        if url.endswith("/V021"):
+            return _Resp(200, {"periods": ["2026-07", "2026-08"], "series": {"전남광주": [829.0, None]}})
+        if url.endswith("/V022"):
+            return _Resp(503)
+        raise panel.requests.ConnectionError("down")
+
+    monkeypatch.setattr(panel.requests, "get", fake_get)
+    bundle = panel.load_bundle("https://example.test/api/indicators/bundle?set=all")
+    assert bundle["gj_merged"] == {"V021": {"2026-07": 829.0}}
+    assert ("https://example.test/api/indicators/V021", {"regions": "전남광주"}) in calls
+    assert panel.gj_merged(bundle, "V021").to_dict() == {"2026-07": 829.0} and panel.gj_merged(bundle, "V022") is None

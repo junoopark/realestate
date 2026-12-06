@@ -6,7 +6,9 @@
              2026-07 광주·전남 통합 뒤에는 통합코드(12)만 공표되고 그 아래 광주 5개 구 코드가 남는다
              → 광주 = 5개 구 합계, 전남 = 통합 - 광주 로 복원 (저량과 순이동에만 성립)
   age        시군구/1세별 인구에서 20–29세·30–39세·20–39세 합계와 20–39세 비중(%) 을 만든다 (admin 과 같은 코드·복원)
-  name       시도 이름 표(고용·지역소득·주택건설·주택보급률). 전국대비(ratio_nation), 연중 누계 → 월(ytd) 선택
+  name       시도 이름 표(고용·지역소득·주택건설·주택보급률). 전국대비(ratio_nation), 연중 누계 → 월(ytd) 선택.
+             merged_gj=True 면 2026-07 통합 뒤의 '전남광주' 행을 지역 '전남광주'로 남긴다(주택건설: 하위 지역이 없어 복원할 수 없음.
+             화면 계열에는 들어가지 않고, 연구 모형이 통합 전 비중으로 나눠 쓴다)
   seoul_gu   서울 구 이름 표('서울 강남구' 또는 '강남구')
   sum        행 전체 합계(임대주택공급 민간, 임대사업자 유형 x 주택유형)
   pick       분류 이름이 맞는 행 하나(임대주택공급 총계·공공 계·민간 계)
@@ -18,7 +20,7 @@
 from collections import defaultdict
 
 from app.services.kosis_client import to_period
-from app.services.regions import SEOUL_GU, SIDO, normalize_sido
+from app.services.regions import GJ_MERGED, SEOUL_GU, SIDO, is_gj_merged, normalize_sido
 
 # 행정표준코드 → 시도 (강원 42→51, 전북 45→52 로 코드가 바뀌었다)
 ADMIN_SIDO = {
@@ -160,6 +162,8 @@ def read_name(client, spec, start, end, keep_gu=None):
         if any(r.get(k) != code for k, code in (p.get("where") or {}).items()):
             continue
         region = normalize_sido(r.get("C1_NM"))
+        if region is None and p.get("merged_gj") and is_gj_merged(r.get("C1_NM")):
+            region = GJ_MERGED
         if region is None:  # 수도권·지방소계·전남광주(통합) 등 집계행
             continue
         item = item or r.get("ITM_NM")
@@ -170,14 +174,18 @@ def read_name(client, spec, start, end, keep_gu=None):
             if per.endswith("-01"):
                 monthly[(region, per)] = v
             else:
-                prev = raw.get((region, f"{per[:5]}{int(per[5:]) - 1:02d}"))
+                before = f"{per[:5]}{int(per[5:]) - 1:02d}"
+                prev = raw.get((region, before))
+                if prev is None and region == GJ_MERGED:  # 통합 첫 달: 전월 누계는 광주 + 전남
+                    a, b = raw.get(("광주", before)), raw.get(("전남", before))
+                    prev = a + b if a is not None and b is not None else None
                 if prev is not None:
                     monthly[(region, per)] = v - prev
         raw = monthly
     if p.get("ratio_nation"):
         nation = {per: v for (region, per), v in raw.items() if region == "전국"}
         raw = {(region, per): v / nation[per] for (region, per), v in raw.items() if region != "전국" and nation.get(per)}
-    return {k: v for k, v in raw.items() if k[0] in SIDO}, item
+    return {k: v for k, v in raw.items() if k[0] in SIDO or k[0] == GJ_MERGED}, item
 
 
 def read_seoul_gu(client, spec, start, end, keep_gu=None):
