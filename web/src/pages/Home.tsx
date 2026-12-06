@@ -20,9 +20,8 @@ import { useIndicatorView } from '../lib/telemetry'
 import { useApi, type Loaded } from '../lib/useApi'
 
 const RENT = 'V001' // 아파트 월세통합가격지수 (동향 · 예측의 기준 지표)
-const HOME_VARS = [RENT, 'V002', 'V026', 'V043', 'V045', 'V056']
+const HOME_VARS = [RENT, 'V002', 'V026']
 const COLORS = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)']
-const RATES = [['V043', '기준금리'], ['V045', '국고채 3년'], ['V056', '주택담보대출(신규)']] as const
 const MAP_METRICS = [['V002', '매매가격'], ['V026', '전세가격'], [RENT, '월세가격']] as const
 const ASKS = ['서울 월세는 요즘 어때?', '10·15 대책은 앞선 대책과 어떻게 이어져?', '전월세전환율이 뭐야?', '세종 전세는 요즘 어때?']
 const ALERT = { up: ['▲ 급등 경계', 'chip-tight'], mid: ['보통', 'chip-plain'], down: ['▼ 급락 경계', 'chip-ease'] } as const
@@ -314,7 +313,7 @@ function Outlook({ series, forecast }: { series: Loaded<Bundle>; forecast: Loade
   )
 }
 
-// ── KHMI Dashboard: 주택시장 가격 동향 · 이달의 차트 · 주요 정책 동향 ───
+// ── KHMI Dashboard: 주택시장 가격 동향 · 주요 정책 동향 ───
 
 /** 지표 묶음을 기다리는 칸: 불러오는 중 · 오류 · 자료 있음. */
 function WithSeries({ series, label, children }: { series: Loaded<Bundle>; label: string; children: (bundle: Bundle) => ReactNode }) {
@@ -369,48 +368,6 @@ function PriceTrend({ bundle }: { bundle: Bundle }) {
         {position && <li>{first}의 현재 수준은 {position}{/최고$|최저$/.test(position) ? '치' : ''}입니다.</li>}
       </ul>
       <p className="byline">수치에서 자동으로 만든 요약 | <Link to="/dashboard/rental" className="more">④ 임대시장 수급 »</Link></p>
-    </div>
-  )
-}
-
-/** 이달의 차트: 금리 세 가지. 모두 연%라 한 축에 그린다. */
-function ChartOfMonth({ bundle }: { bundle: Bundle }) {
-  const box = useRef<HTMLDivElement>(null)
-  const metrics = RATES.map(([id]) => metricsFor(bundle, id, 'sido').list[0])
-  useIndicatorView(box, RATES.map(([id]) => `${id}:nation`), 'index')
-  if (metrics.some((metric) => !metric)) return <Empty message="금리 자료가 없습니다." />
-  const periods = [...new Set(metrics.flatMap((metric) => metric.periods))].sort()
-  const rows = metrics.map((metric) => {
-    const values = Object.values(metric.series)[0] ?? []
-    const byPeriod = new Map(metric.periods.map((period, index) => [period, values[index]]))
-    return periods.map((period) => byPeriod.get(period) ?? null)
-  })
-  const cut = sliceYears(periods, rows, 5)
-  const latest = cut.rows.map((values) => {
-    const index = values.findLastIndex((value) => value != null)
-    return index < 0 ? null : { period: cut.periods[index], value: values[index] as number }
-  })
-  const [, bond, loan] = latest
-  const bondThen = loan ? cut.rows[1][cut.periods.indexOf(loan.period)] : null
-  const title = '기준금리 · 국고채 3년 · 주택담보대출'
-  const subtitle = '연% · 월 · 전국'
-  const source = `자료: 한국은행 ECOS, ${dataBase(metrics[0])}`
-  const chart = cut.rows.map((values, index) => ({ key: RATES[index][0], name: RATES[index][1], color: COLORS[index], values }))
-  return (
-    <div ref={box}>
-      <div className="chart-tools">
-        <p className="chart-title">{title}<span>{subtitle}</span></p>
-        <DownloadButton payload={{
-          varId: RATES.map(([id]) => id).join('+'), scope: 'nation', title, subtitle, source, view: 'level', viewLabel: '수준', range: '5',
-          sourceTable: metrics.map((metric) => metric.source ?? '').join(' · '), periods: cut.periods, series: chart.map((line) => ({ name: line.name, values: line.values })),
-        }} />
-      </div>
-      <LineChart periods={cut.periods} series={chart} height={270} label={`${title} 추이`} format={(value, axis) => (axis ? `${fmtAxis(value)}%` : `${value.toFixed(2)}%`)} />
-      <p className="chart-note">{source}</p>
-      <p className="col-note">
-        최신값은 {latest.flatMap((item, index) => (item ? [`${RATES[index][1]} ${item.value.toFixed(2)}%(${periodLabel(item.period)})`] : [])).join(', ')}입니다.
-        {loan && bond && bondThen != null && ` 같은 달(${periodLabel(loan.period, true)}) 주택담보대출 금리와 국고채 3년의 차이는 ${fmtNumber(loan.value - bondThen, 2)}%p입니다.`}
-      </p>
     </div>
   )
 }
@@ -622,10 +579,6 @@ export function Home() {
           <article className="home-col" aria-labelledby="price-title">
             <h3 className="col-title" id="price-title">주택시장 가격 동향</h3>
             <WithSeries series={series} label="가격지수를 불러오고 있습니다…">{(bundle) => <PriceTrend bundle={bundle} />}</WithSeries>
-          </article>
-          <article className="home-col" aria-labelledby="month-title">
-            <h3 className="col-title" id="month-title">이달의 차트</h3>
-            <WithSeries series={series} label="금리 자료를 불러오고 있습니다…">{(bundle) => <ChartOfMonth bundle={bundle} />}</WithSeries>
           </article>
           <article className="home-col" aria-labelledby="policy-title">
             <div className="col-head"><h3 className="col-title" id="policy-title">주요 정책 동향</h3><Link to="/policy/news" className="more">부동산 정책 »</Link></div>
