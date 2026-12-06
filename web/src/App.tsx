@@ -18,6 +18,7 @@ const Zones = page(() => import('./pages/Zones'), 'Zones')
 const Dashboard = page(() => import('./pages/Dashboard'), 'Dashboard')
 const Ask = page(() => import('./pages/Ask'), 'Ask')
 const About = page(() => import('./pages/About'), 'About')
+const Notes = page(() => import('./pages/Notes'), 'Notes')
 const Learn = page(() => import('./pages/Learn'), 'Learn')
 const Usage = page(() => import('./pages/Usage'), 'Usage')
 
@@ -52,6 +53,8 @@ export default function App() {
         <Route path="dashboard/:driver" element={<Suspense fallback={<Waiting />}><Dashboard /></Suspense>} />
         <Route path="ask" element={<Suspense fallback={<Waiting />}><Ask /></Suspense>} />
         <Route path="about" element={<Suspense fallback={<Waiting />}><About /></Suspense>} />
+        {/* 개발 기록: 메뉴에는 없고 사이트 소개의 맨 아래에서만 간다 */}
+        <Route path="about/notes" element={<Suspense fallback={<Waiting />}><Notes /></Suspense>} />
         <Route path="learn" element={<Suspense fallback={<Waiting />}><Learn /></Suspense>} />
         <Route path="usage" element={<Suspense fallback={<Waiting />}><Usage /></Suspense>} />
         {/* 통합 전의 주소: 새 화면으로 넘긴다 (배포에서는 vercel.json 이 먼저 넘긴다) */}

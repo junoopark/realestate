@@ -1,5 +1,5 @@
-// 부동산 데이터 › 지역별 동향. 한 지역의 숫자(코드 계산), 검증한 AI 문장, 2016년 이후 흐름과 정책 시점, 다른 지역과의 비교,
-// 전세·월세·매매의 한 달 비용 비교를 한 화면에 모았다. 구역마다 따로 불러오므로 하나가 실패해도 나머지는 보인다.
+// 부동산 데이터 › 지역별 동향. 한 지역의 숫자(코드 계산), 검증한 AI 문장, 2016년 이후 흐름과 정책 시점, 다른 지역과의 비교를
+// 한 화면에 모았다. 구역마다 따로 불러오므로 하나가 실패해도 나머지는 보인다.
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { SubNav } from '../components/Layout'
@@ -10,9 +10,9 @@ import {
   SIDO, WINDOWS, fetchBundleVars, fetchForecast, fetchLedger, fetchRegionBrief, fetchRegionFacts, fetchRegionsTable, fetchZones, isSido,
   type Forecast, type RegionBrief, type RegionFacts, type RegionsTable,
 } from '../lib/api'
-import { fmtNumber, periodLabel, signed } from '../lib/format'
+import { periodLabel, signed } from '../lib/format'
 import { divergingScale } from '../lib/scale'
-import { latestOf, sliceYears, type Bundle } from '../lib/series'
+import { sliceYears, type Bundle } from '../lib/series'
 import { useApi, type Loaded } from '../lib/useApi'
 
 const MEASURES = [
@@ -28,6 +28,7 @@ function BriefCard({ facts, brief }: { facts: RegionFacts; brief: Loaded<RegionB
   const [cited, setCited] = useState<string[]>([])
   const [open, setOpen] = useState(false)
   const head = facts.headline
+  const policyCount = facts.facts.filter((fact) => fact.id.startsWith('P')).length   // 정책 원장에서 온 사실 (P1~P3)
   // 조건을 바꾼 직후에는 brief 가 아직 이전 조건의 문장일 수 있다. 숫자와 조건이 같은 문장만 보여 준다.
   const result = brief.data?.region === facts.region && brief.data.window_months === facts.window_months ? brief.data : null
 
@@ -74,14 +75,14 @@ function BriefCard({ facts, brief }: { facts: RegionFacts; brief: Loaded<RegionB
           {result.note && <p className="brief-note">{result.note}</p>}
           <p className="brief-meta">
             {result.source === 'llm'
-              ? `${result.model} · ${result.usage?.seconds ?? '—'}초 · 문장 속 숫자, 부호, 1년 전 비교, 기준 시점을 사실 목록과 대조했습니다.`
+              ? `${result.model} · ${result.usage?.seconds ?? '—'}초 · 문장 속 숫자, 부호, 1년 전 비교, 기준 시점을 사실 목록과 대조했습니다.${policyCount > 0 ? ' 정책 문장(P)은 정책 원장의 내용만 옮긴 것이며, 대책이 가격에 미친 영향은 다루지 않습니다.' : ''}`
               : '사실 목록의 표기를 그대로 이어 붙인 문장입니다.'}
           </p>
         </div>
       )}
 
       <details className="evidence" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-        <summary>근거 숫자 {facts.facts.length}개와 출처</summary>
+        <summary>근거 숫자 {facts.facts.length - policyCount}개{policyCount > 0 ? ` · 정책 사실 ${policyCount}개` : ''}와 출처</summary>
         <ol>
           {facts.facts.map((fact) => (
             <li key={fact.id} className={cited.includes(fact.id) ? 'is-cited' : undefined}><b>{fact.id}</b><span>{fact.text}</span></li>
@@ -92,6 +93,9 @@ function BriefCard({ facts, brief }: { facts: RegionFacts; brief: Loaded<RegionB
           {facts.sources.map((source) => <li key={source.var}>{source.label} ({source.source}){source.period ? ` · ${monthLong(source.period)}까지` : ''}</li>)}
         </ul>
         {facts.sources[0]?.url && <p className="chart-note"><a href={facts.sources[0].url} target="_blank" rel="noreferrer">{facts.sources[0].source_name} ↗</a></p>}
+        {facts.policies && facts.policies.length > 0 && (
+          <p className="chart-note">정책 사실(P)은 팀이 공식 발표를 읽고 정리한 정책 원장에서 가져옵니다: {facts.policies.map((item, index) => <span key={item.id}>{index > 0 && ' · '}<Link to={`/policy?id=${item.id}`}>{item.short} »</Link></span>)}</p>
+        )}
       </details>
     </section>
   )
@@ -234,79 +238,6 @@ function CompareBlock({ region, table, onSelect }: { region: string; table: Load
   )
 }
 
-const won = (value: number) => `${fmtNumber(Math.round(value), 0)}만 원`
-
-/** 같은 집을 매매·전세·월세로 살 때의 한 달 비용을 공표된 비율로 계산한다. 어느 쪽이 낫다는 판단은 하지 않는다. */
-function CostCalc({ region, facts, bundle }: { region: string; facts: RegionFacts | null; bundle: Bundle | null }) {
-  const [price, setPrice] = useState(50000)
-  const [deposit, setDeposit] = useState(30000)
-  const [cash, setCash] = useState(15000)
-  const [monthlyDeposit, setMonthlyDeposit] = useState(5000)
-  const conversionRow = facts?.rows.find((row) => row.key === 'conversion')
-  const ratioRow = facts?.rows.find((row) => row.key === 'jeonse_ratio')
-  const conversion = conversionRow ? parseFloat(conversionRow.now) : null
-  const rate = (varId: string) => {
-    const metric = bundle?.metrics.find((item) => item.var === varId && item.scope === 'nation')
-    const latest = metric ? latestOf(metric, Object.keys(metric.series)[0]) : null
-    return latest ? { value: latest.value, period: latest.period, label: metric?.label ?? '' } : null
-  }
-  const mortgage = rate('V056')
-  const jeonseLoan = rate('V057')
-  const number = (value: number, set: (next: number) => void, label: string, hint: string) => (
-    <label className="field">
-      <span>{label}</span>
-      <input type="number" inputMode="numeric" min={0} max={500000} step={500} value={value} onChange={(event) => set(Math.max(0, Math.min(500000, Number(event.target.value) || 0)))} />
-      <small className="note">{hint}</small>
-    </label>
-  )
-  const buyLoan = Math.max(0, price - cash)
-  const jeonseBorrow = Math.max(0, deposit - cash)
-  const rentBorrow = Math.max(0, monthlyDeposit - cash)
-  const ready = conversion != null && mortgage && jeonseLoan
-  const rentMonthly = ready ? ((Math.max(0, deposit - monthlyDeposit) * conversion) / 100 / 12) : 0
-
-  return (
-    <section className="card" id="cost" aria-labelledby="cost-title" style={{ scrollMarginTop: 16 }}>
-      <h2 id="cost-title">{region}에서 매매·전세·월세로 살 때의 한 달 비용</h2>
-      <p className="card-sub">금액을 넣으면 공표된 전월세전환율과 평균 대출금리로 계산합니다. 입력한 값은 이 화면에서만 쓰고 서버로 보내지 않습니다.</p>
-      {!ready ? <Loading label="전월세전환율과 대출금리를 불러오고 있습니다…" lines={2} /> : (
-        <>
-          <div className="calc">
-            {number(price, setPrice, '매매가격 (만 원)', '사려는 집의 가격')}
-            {number(deposit, setDeposit, '전세 보증금 (만 원)', '같은 집의 전세 보증금')}
-            {number(monthlyDeposit, setMonthlyDeposit, '월세 보증금 (만 원)', '월세로 살 때 맡길 보증금')}
-            {number(cash, setCash, '가진 돈 (만 원)', '대출 없이 낼 수 있는 금액')}
-          </div>
-          <div className="calc-out">
-            <div className="tile">
-              <div className="tile-label">매매 · 대출 이자만</div>
-              <div className="tile-value">월 {won((buyLoan * mortgage.value) / 100 / 12)}</div>
-              <div className="tile-sub">대출 {won(buyLoan)} × 주담대 금리 {mortgage.value.toFixed(2)}% ÷ 12</div>
-            </div>
-            <div className="tile">
-              <div className="tile-label">전세 · 대출 이자</div>
-              <div className="tile-value">월 {won((jeonseBorrow * jeonseLoan.value) / 100 / 12)}</div>
-              <div className="tile-sub">대출 {won(jeonseBorrow)} × 전세자금대출 금리 {jeonseLoan.value.toFixed(2)}% ÷ 12</div>
-            </div>
-            <div className="tile">
-              <div className="tile-label">월세 · 환산 월세{rentBorrow > 0 ? ' + 보증금 대출 이자' : ''}</div>
-              <div className="tile-value">월 {won(rentMonthly + (rentBorrow * jeonseLoan.value) / 100 / 12)}</div>
-              <div className="tile-sub">(전세 {won(deposit)} − 보증금 {won(monthlyDeposit)}) × 전환율 {conversion.toFixed(2)}% ÷ 12</div>
-            </div>
-          </div>
-          <ul className="formula">
-            <li>전월세전환율 {conversion.toFixed(2)}%: {region} 아파트, {conversionRow ? monthLong(conversionRow.period) : ''} (한국부동산원). 전세를 월세로 바꿀 때 적용하는 연 환산 비율입니다.</li>
-            <li>주택담보대출 금리 {mortgage.value.toFixed(2)}%, 전세자금대출 금리 {jeonseLoan.value.toFixed(2)}%: 예금은행 신규취급액 가중평균, {monthLong(mortgage.period)} (한국은행). 개인의 실제 금리와 한도는 다릅니다.</li>
-            {ratioRow && <li>참고: {region} 아파트 전세가율은 {ratioRow.now}입니다 ({monthLong(ratioRow.period)}). 전세 보증금이 매매가격에서 차지하는 평균 비율입니다.</li>}
-            <li>원금 상환, 세금, 중개보수, 관리비, 가진 돈의 기회비용은 넣지 않았습니다. 규제지역에서는 대출 한도가 따로 정해져 있으니 <Link to="/policy">정책 기조와 대책</Link>에서 확인해 주세요.</li>
-            <li>어느 쪽이 유리한지 판단하거나 추천하지 않습니다. 계약 전에 확인할 것은 <Link to="/learn#transactions">부동산 기초의 계약 절차</Link>에 정리했습니다.</li>
-          </ul>
-        </>
-      )}
-    </section>
-  )
-}
-
 export function Region() {
   const [params, setParams] = useSearchParams()
   const region = isSido(params.get('region')) ? (params.get('region') as string) : '서울'
@@ -316,7 +247,7 @@ export function Region() {
 
   const facts = useApi(`facts:${region}:${months}`, (signal) => fetchRegionFacts(region, months, signal))
   const brief = useApi(`brief:${region}:${months}`, (signal) => fetchRegionBrief(region, months, signal))
-  const bundle = useApi('region-series', () => fetchBundleVars(['V001', 'V026', 'V002', 'V056', 'V057'], '2016-01'))
+  const bundle = useApi('region-series', () => fetchBundleVars(['V001', 'V026', 'V002'], '2016-01'))
   const forecast = useApi('forecast', () => fetchForecast())
   const table = useApi('regions-table', () => fetchRegionsTable())
 
@@ -406,7 +337,6 @@ export function Region() {
         <div className="section stack">
           <FlowChart region={region} bundle={bundle} />
           <CompareBlock region={region} table={table} onSelect={(name) => choose({ region: name })} />
-          <CostCalc region={region} facts={facts.data?.region === region ? facts.data : null} bundle={bundle.data} />
         </div>
       </div>
     </>

@@ -1,5 +1,8 @@
 """지역 브리핑 — 숫자는 코드가 계산하고 문장만 LLM 이 쓴다. 문장은 검사를 통과해야 나간다.
 
+통계 사실(F1~F10)에 정책 사실(P1~P3: 규제지역 상태, 이 지역에 해당하는 최근 대책)을 더해, 동향 문장 끝에 정책 문장 한두 개가 붙는다.
+정책 사실은 팀이 공식 발표를 읽고 정리한 정책 원장과 규제지역 이력에서만 가져오고, 대책이 가격에 미친 영향은 쓰지 않는다.
+
 흐름: 지표 API(/indicators/bundle) → region_facts(계산) → LLM 문장(결과 스키마) → check(숫자·부호·비교·금지 표현)
       → 틀리면 지적 사항을 붙여 1회만 다시 요청 → 그래도 틀리거나 호출이 실패하면 rule_sentences(규칙 문장)로 대신한다.
 지표는 DB 가 아니라 공개 API 로 읽는다(INDICATOR_API_BASE). 로컬 개발에서 DB 없이 운영 자료를 쓰기 위해서다.
@@ -15,7 +18,7 @@ from datetime import datetime, timezone
 import requests
 from pydantic import BaseModel
 
-from app.services import ai_store, cache, llm
+from app.services import ai_store, cache, llm, policy_context
 from app.services.regions import SIDO
 from app.services.trend import trend_word
 
@@ -44,7 +47,19 @@ FALLBACK_TTL = 5 * 60         # 규칙 문장으로 대신한 결과: 5분 뒤 �
 # 프롬프트나 검사 규칙을 바꾸면 올린다: DB 에 보관한 문장을 새로 쓰게 된다.
 # v2 (2026-12-03): 기준 시점이 다른 사실을 한 시점으로 묶은 문장을 걸러 내는 검사와 그 규칙을 프롬프트에 더했다.
 # v3 (2026-12-03): v2 의 문장은 숫자마다 "2026년 10월 기준"을 되풀이해 읽기 무거웠다. 같은 시점의 사실은 묶고 시점을 한 번만 적게 했다.
-PROMPT_VERSION = "v3"
+PROMPT_VERSION = "v3"         # 지역 검토 보고서 요약·정책 브리핑이 함께 쓰는 판 (stored_or_written 의 기본값)
+# 지역 브리핑의 판. 정책 사실을 더하면서 따로 두었다 — 함께 올리면 프롬프트가 그대로인 보고서 요약·정책 브리핑까지 새로 쓰게 된다.
+# v4 (2026-12-06): 정책 사실(P1~P3)을 더해 통계 문장 뒤에 정책 문장 두 개(규제지역·대출 규제 / 가장 최근 대책)를 쓰게 했다.
+# v5 (2026-12-06): v4 로 85건을 만들어 보니 6건이 첫 시도에 떨어졌고, 그 가운데 4건은 대책 이름 '6·30'을 '6.30'·'6,30'으로
+#                  바꿔 써서 숫자 검사에 걸린 것이었다. 규칙 7에 '대책 이름은 글자 그대로'를 더했다.
+# v6 (2026-12-06): 정책 문장 두 개는 동향 문단을 두 배로 늘렸다(요청은 한두 줄). 정책을 한 문장으로 잇게 하고 문장 수 상한을
+#                  다시 4개로 했다. 그런데 한 문장이 150자로 나왔다.
+# v7 (2026-12-06): 정책 문장의 꼴을 정해 주고(110자), 130자를 넘으면 검사에서 돌려보낸다. 그 지역이 직접 대상이 아닌 조치는
+#                  사실에서 뺐다 (docs/ai-log.md 10절).
+BRIEF_VERSION = "v7"
+POLICY_TTL = 10 * 60          # 정책 원장·규제지역 이력은 서버가 시작할 때만 바뀐다. 요청마다 DB 를 읽지 않게 잠시 기억한다
+MAX_SENTENCES = 4             # 통계 문장 3개 + 정책 문장 1개
+POLICY_CHARS = 130            # 정책 문장의 길이 상한. 프롬프트에는 110자로 적고 검사는 조금 여유를 둔다
 _briefs: dict[str, tuple[float, dict]] = {}
 
 
@@ -111,6 +126,20 @@ def _ym(period: str) -> str:
     return f"{year}년 {int(month)}월"
 
 
+def _ymd(date: str) -> str:
+    year, month, day = date.split("-")
+    return f"{year}년 {int(month)}월 {int(day)}일"
+
+
+def _fit(parts: list[str], limit: int = 190) -> str:
+    """앞에서부터 길이 한도 안에 들어가는 것만 이어 붙인다 (문장 검사는 200자를 넘는 문장을 받지 않는다)."""
+    text = ""
+    for part in parts:
+        if part and len(text) + len(part) + 1 <= limit:
+            text = f"{text} {part}".strip()
+    return text
+
+
 def _rank(mine: float, values: list[float]) -> int:
     return 1 + sum(1 for value in values if value > mine)
 
@@ -148,7 +177,44 @@ def _level_stats(metric, region):
             "rank": _rank(now, levels), "of": len(levels)}
 
 
-def region_facts(region: str, months: int, metrics: dict[str, dict] | None = None) -> dict:
+def load_policy(region: str) -> dict:
+    """그 지역의 정책 맥락: 규제지역 상태와 최근 대책. 팀이 공식 발표를 읽고 정리한 정책 원장과 규제지역 이력에서 읽는다."""
+    def read():
+        ledger = policy_context.content("policy-ledger")
+        return {**policy_context.region_policy(region, policy_context.content("zones"), ledger), "as_of": (ledger or {}).get("as_of", "")}
+    return cache.get_or_set(f"ai:policy:{region}", POLICY_TTL, read)
+
+
+def policy_facts(region: str, context: dict) -> tuple[list[dict], list[dict]]:
+    """정책 사실(P1~P3)과, 화면이 링크로 보여 줄 대책 목록을 만든다.
+
+    P1 규제지역 상태 · P2 이 지역에 해당하는 대책 가운데 가장 최근 것 · P3 대출·규제 조치 가운데 가장 최근 것(P2 와 다를 때).
+    대책의 이름·발표일·단계·요약·이 지역이 대상인지만 옮긴다. 원장의 문구에 통계 문장에서 막는 표현(원인·전망·권유)이 있으면
+    그 부분은 싣지 않는다 — 사실을 그대로 옮긴 문장이 검사에서 떨어지지 않게 하고, 정책 문장에만 느슨한 규칙을 두지 않기 위해서다.
+    """
+    def clean(text):
+        return text if text and not BANNED.search(text) else ""
+
+    facts, shown = [], []
+    zone = context.get("zone")
+    if zone:
+        facts.append({"id": "P1", "text": f"{_topic(region)} {_ymd(zone['as_of'])} 기준 {zone['text']}", "parts": []})
+    for fact_id, key in (("P2", "latest"), ("P3", "rule")):
+        item = context.get(key)
+        if not item or not clean(item["name"]):
+            continue
+        scope = "이 지역에 해당하는 " if item["direct"] else ""
+        group = "대책" if key == "latest" else "대출·규제 조치"
+        stage = f"(단계: {item['status']})" if clean(item["status"]) else ""
+        head = f"{scope}{group} 가운데 가장 최근 것은 {_ymd(item['date'])} 발표된 {item['name']}입니다{stage}."
+        parts = [head, clean(item["summary"]), clean(item["applies"])]
+        facts.append({"id": fact_id, "text": _fit(parts), "parts": parts})
+        shown.append({"id": item["id"], "short": item["short"], "name": item["name"], "date": item["date"], "status": item["status"],
+                      "direct": item["direct"], "applies": item["applies"], "fact": fact_id})
+    return [{**fact, "signed": [], "compare": None, "policy": True} for fact in facts], shown
+
+
+def region_facts(region: str, months: int, metrics: dict[str, dict] | None = None, policy: dict | None = None) -> dict:
     """표·머리 숫자·문장의 근거가 되는 사실 목록을 만든다. 화면과 LLM 이 같은 값을 쓴다."""
     if region not in SIDO:
         raise ValueError("17개 시도 이름이 아닙니다.")
@@ -221,6 +287,19 @@ def region_facts(region: str, months: int, metrics: dict[str, dict] | None = Non
             fact("F10", f"{_topic(label)} {_ym(stats['period'])} 기준 {now:,}호이고, 1년 전 값은 {before:,}호입니다.",
                  compare=[f"{now:,}", f"{before:,}", (now > before) - (now < before)])
 
+    context = load_policy(region) if policy is None else policy
+    policy_items, policies = policy_facts(region, context)
+    facts.extend(policy_items)
+    notes = ["월세·전세·매매의 변화는 1년 전 대비 변화율, 순위는 그 변화율이 높은 순입니다.",
+             "수급·전세가율·전월세전환율·미분양의 변화는 1년 전 값과의 차이, 순위는 현재 값이 높은 순입니다.",
+             "지표마다 최신 공표 월이 달라 기준 월을 함께 적었습니다."]
+    if policy_items:
+        as_of = f"({_ymd(context['as_of'])} 기준)" if context.get("as_of") else ""
+        notes.append(f"정책 사실(P)은 팀이 공식 발표를 읽고 정리한 정책 원장{as_of}과 규제지역 이력에서 가져옵니다. 대책이 가격에 미친 영향은 다루지 않습니다.")
+
+    for item in facts:
+        if item["id"] in ("F1", "P1"):
+            item["subject"] = region      # 이 사실로 쓴 문장에는 지역 이름이 글자 그대로 있어야 한다 (check)
     fetched = [metric.get("fetched_at") for metric in used if metric.get("fetched_at")]
     digest = hashlib.sha1(f"{region}|{months}|".encode() + "\n".join(item["text"] for item in facts).encode()).hexdigest()[:12]
     return {
@@ -228,10 +307,7 @@ def region_facts(region: str, months: int, metrics: dict[str, dict] | None = Non
         "sources": [{"var": metric["var"], "label": metric.get("label", ""), "source": metric.get("source", ""),
                      "source_name": metric.get("source_name", ""), "url": metric.get("source_url", ""),
                      "period": metric["periods"][-1] if metric.get("periods") else None} for metric in used],
-        "data_fetched_at": max(fetched) if fetched else None, "digest": digest,
-        "notes": ["월세·전세·매매의 변화는 1년 전 대비 변화율, 순위는 그 변화율이 높은 순입니다.",
-                  "수급·전세가율·전월세전환율·미분양의 변화는 1년 전 값과의 차이, 순위는 현재 값이 높은 순입니다.",
-                  "지표마다 최신 공표 월이 달라 기준 월을 함께 적었습니다."],
+        "data_fetched_at": max(fetched) if fetched else None, "digest": digest, "policies": policies, "notes": notes,
     }
 
 
@@ -319,21 +395,28 @@ def check(sentences: list[BriefSentence], facts: list[dict], banned_words=None, 
     정책 문장은 원문에 '투자수요' 같은 낱말이 있어 더 좁은 규칙(권유·가격 방향의 단정)을 넘긴다.
     periods: 기준 시점 검사를 할지. 통계 사실은 사실마다 기준 시점이 하나라 검사한다. 정책 사실의 날짜는 발표일·효력일·종료일처럼
     역할이 여러 가지라 이 검사가 맞지 않는다(2026-12-03 에 6·30 대책 문장이 틀리지 않았는데도 떨어져, 정책 문장에서는 껐다).
+    같은 이유로, 통계 사실과 섞여 있는 정책 사실(policy=True)은 기준 시점 검사에서만 뺀다. 숫자·금지 표현 검사는 똑같이 받는다.
     """
     banned_words = banned_words or BANNED
     by_id = {item["id"]: item for item in facts}
     problems = []
-    if not 2 <= len(sentences) <= 4:
-        problems.append(f"문장은 2~4개여야 하는데 {len(sentences)}개입니다.")
+    if not 2 <= len(sentences) <= MAX_SENTENCES:
+        problems.append(f"문장은 2~{MAX_SENTENCES}개여야 하는데 {len(sentences)}개입니다.")
     for order, sentence in enumerate(sentences, 1):
         text = sentence.text.strip()
         cited = [by_id[fact_id] for fact_id in sentence.facts if fact_id in by_id]
         unknown = [fact_id for fact_id in sentence.facts if fact_id not in by_id]
         if not text or len(text) > 200:
             problems.append(f"문장 {order}: 비었거나 200자를 넘습니다.")
+        elif cited and all(item.get("policy") for item in cited) and len(text) > POLICY_CHARS:
+            problems.append(f"문장 {order}: 정책 문장이 {len(text)}자입니다. 내용을 줄여 110자 이내의 한 문장으로 쓰세요.")
         if unknown or not cited:
             problems.append(f"문장 {order}: 근거 사실 번호가 없거나 목록에 없는 번호입니다({', '.join(unknown) or '없음'}).")
             continue
+        renamed = [item["subject"] for item in cited if item.get("subject") and item["subject"] not in text]
+        if renamed:
+            # 2026-12-06: '강원'을 '강은'으로 쓴 문장이 다른 검사를 모두 통과했다. 숫자만 보는 검사로는 이름의 오타를 잡지 못한다.
+            problems.append(f"문장 {order}: 지역 이름({renamed[0]})이 글자 그대로 들어 있지 않습니다.")
         banned = banned_words.search(text)
         if banned:
             problems.append(f"문장 {order}: 원인·전망·권유 표현('{banned.group()}')은 쓸 수 없습니다.")
@@ -341,7 +424,7 @@ def check(sentences: list[BriefSentence], facts: list[dict], banned_words=None, 
         extra = sorted(_numbers(text) - allowed)
         if extra:
             problems.append(f"문장 {order}: 근거로 적은 사실에 없는 숫자({', '.join(extra)})가 있습니다. 숫자를 바꾸거나 다른 사실의 숫자를 쓰지 마세요.")
-        for fact_id, when in (_missing_periods(text, cited) if periods else ()):
+        for fact_id, when in (_missing_periods(text, [item for item in cited if not item.get("policy")]) if periods else ()):
             problems.append(f"문장 {order}: 사실 {fact_id}의 기준 시점({when})이 문장에 없습니다. "
                             "기준 시점이 다른 사실을 함께 쓸 때는 숫자마다 그 시점을 적으세요.")
         signs: dict[str, set[int]] = {}
@@ -381,20 +464,35 @@ SYSTEM = (
     "2. 변화율은 사실에 적힌 부호(+, -)를 그대로 붙여 쓴다. 예: +2.1%, -0.4%.\n"
     "3. 원인, 전망, 매수·매도 권유를 쓰지 않는다. 지나간 숫자와 그 높낮이만 서술한다.\n"
     "4. 문장마다 근거로 쓴 사실 번호를 facts 에 적는다. 그 문장의 숫자는 모두 그 사실들에 있어야 한다.\n"
-    "5. '~습니다' 체의 평이한 문장 3개를 쓴다. 한 문장은 120자 이내다.\n"
+    "5. '~습니다' 체의 평이한 문장을 [쓸 내용]에 적힌 수만큼 쓴다. 통계 문장은 120자, 정책 문장은 110자 이내다.\n"
     "6. 기준 시점(예: 2026년 9월 기준)이 같은 사실끼리 한 문장에 묶고 그 시점은 문장에서 한 번만 적는다. 기준 시점이 다른 사실을 같은 문장에 넣을 때는 그 숫자 바로 앞에 그 사실의 시점을 따로 적는다. sentences 의 항목 하나에는 문장 하나만 쓴다.\n"
+    "7. 번호가 P로 시작하는 사실은 정책이다. 통계 문장과 섞지 않고 따로, 한 문장으로 쓴다. 대책의 이름, 발표일, 단계, 내용, 이 지역이 대상인지만 옮긴다. "
+    "대책 이름은 사실에 적힌 글자 그대로 쓴다. 이름 속 가운뎃점(·)을 마침표나 쉼표로 바꾸거나 빼지 않는다. "
+    "대책이 가격을 움직였다거나 효과가 있었다는 말, 대책에 대한 평가는 쓰지 않는다.\n"
     "반드시 JSON으로만 답한다."
 )
 
 
 def _prompt(facts: dict) -> list[dict]:
     lines = "\n".join(f"[{item['id']}] {item['text']}" for item in facts["facts"])
-    user = (
-        f"[지역] {facts['region']}\n[기간] 최근 {facts['window_months']}개월\n\n[사실]\n{lines}\n\n[쓸 내용]\n"
-        "문장 1: 월세통합가격지수의 수준과 최근 변화율, 시도 순위와 평균 (F1, F2)\n"
-        "문장 2: 전세가격지수와 매매가격지수의 같은 기간 변화율\n"
-        "문장 3: 나머지 사실 가운데 1년 전과 차이가 큰 것 한두 가지. 1년 전보다 높아졌는지 낮아졌는지(늘었는지 줄었는지)를 분명히 쓴다"
-    )
+    ids = {item["id"] for item in facts["facts"]}
+    wanted = [
+        "월세통합가격지수의 수준과 최근 변화율, 시도 순위와 평균 (F1, F2)",
+        "전세가격지수와 매매가격지수의 같은 기간 변화율",
+        "나머지 통계 사실(번호가 F로 시작) 가운데 1년 전과 차이가 큰 것 한두 가지. 1년 전보다 높아졌는지 낮아졌는지(늘었는지 줄었는지)를 분명히 쓴다",
+    ]
+    policy = [fact_id for fact_id in ("P1", "P2", "P3") if fact_id in ids]
+    if policy == ["P1"]:
+        wanted.append("정책 — 규제지역 상태 (P1). 기준일은 쓰지 않는다")
+    elif policy:
+        # 꼴을 정해 준다. 그냥 맡기면 사실의 글을 거의 다 옮겨 150자를 넘겼다 (2026-12-06, v6 의 첫 시험).
+        zone = "(지역)은 (규제지역 상태)이며, " if "P1" in ids else ""
+        shape = (f"'{zone}(P3 대책 이름)((P3 발표일))에 이어 (P2 발표일) (P2 핵심 내용)을 담은 (P2 대책 이름)이 발표됐습니다.'" if {"P2", "P3"} <= ids
+                 else f"'{zone}가장 최근 대책은 (발표일) 발표된 (대책 이름)으로, (핵심 내용)입니다.'")
+        wanted.append(f"정책 — 규제지역 상태와 최근 대책을 한 문장으로 잇는다 ({', '.join(policy)}). 110자 이내. 꼴: {shape} "
+                      "규제지역 상태의 기준일, 대책의 단계, '지역을 가리지 않는 조치'라는 말은 쓰지 않는다. 핵심 내용은 사실의 낱말로 20자 안팎")
+    user = (f"[지역] {facts['region']}\n[기간] 최근 {facts['window_months']}개월\n\n[사실]\n{lines}\n\n[쓸 내용] 문장 {len(wanted)}개\n"
+            + "\n".join(f"문장 {order}: {text}" for order, text in enumerate(wanted, 1)))
     return [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]
 
 
@@ -412,7 +510,14 @@ def rule_sentences(facts: dict) -> list[dict]:
         result.append({"text": " ".join(others), "facts": [fact_id for fact_id in ("F4", "F5") if fact_id in by_id]})
     if "F6" in by_id:
         result.append({"text": by_id["F6"]["text"], "facts": ["F6"]})
-    return result
+    # 정책 문장 하나: 규제지역 상태에 대책의 이름·발표일·단계를 잇는다. 정책 문장의 길이 검사에 걸리지 않게 한도 안에 드는 사실까지만 쓴다.
+    line, cited = "", []
+    for fact_id in ("P1", "P2", "P3"):
+        part = (by_id[fact_id]["parts"] or [by_id[fact_id]["text"]])[0] if fact_id in by_id else ""
+        if part and len(line) + len(part) + 1 <= POLICY_CHARS:
+            line, cited = f"{line} {part}".strip(), cited + [fact_id]
+    policy = [{"text": line, "facts": cited}] if line else []
+    return result[:MAX_SENTENCES - len(policy)] + policy
 
 
 def write_verified(facts: list[dict], messages: list[dict], rule: list[dict], *, label: str, max_tokens: int = 700, banned_words=None,
@@ -458,15 +563,19 @@ def write_verified(facts: list[dict], messages: list[dict], rule: list[dict], *,
     return fallback("AI 문장이 검증을 통과하지 못해 규칙으로 만든 문장을 보여 드립니다.", attempts, problems)
 
 
-def stored_or_written(kind: str, scope: str, digest: str, write, version: str = PROMPT_VERSION) -> dict:
+def stored_or_written(kind: str, scope: str, digest: str, write, version: str = PROMPT_VERSION, valid=None) -> dict:
     """검증을 통과한 문장을 DB 에서 찾고, 없으면 write() 로 새로 써서 보관한다 (규칙 문장은 보관하지 않는다).
 
     열쇠에 모델 이름과 프롬프트 판(version)을 넣어, 모델이나 프롬프트를 바꾸면 새로 쓴다.
+    valid: 보관된 결과를 그대로 써도 되는지 보는 함수. 검사를 고친 뒤에는 예전 검사를 통과한 문장이 남아 있을 수 있어,
+    지역 브리핑은 꺼낼 때 지금의 검사로 한 번 더 본다. 통과하지 못하면 새로 쓴다.
     """
     key = f"{kind}:{scope}:{digest}:{llm.model_name() or 'none'}:{version}"
     stored = ai_store.get(key) if llm.configured() else None
-    if stored:
+    if stored and (valid is None or valid(stored)):
         return stored
+    if stored:
+        logger.warning("%s:%s stored sentences no longer pass the check; writing again", kind, scope)
     result = write()
     if result["source"] == "llm":
         ai_store.put(key, f"{kind}:{scope}", result)
@@ -476,8 +585,18 @@ def stored_or_written(kind: str, scope: str, digest: str, write, version: str = 
 def _write(facts: dict) -> dict:
     base = {"region": facts["region"], "window_months": facts["window_months"], "period": facts["period"],
             "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
-    written = write_verified(facts["facts"], _prompt(facts), rule_sentences(facts), label=f"region brief ({facts['region']}, {facts['window_months']}개월)")
+    with_policy = any(item.get("policy") for item in facts["facts"])
+    written = write_verified(facts["facts"], _prompt(facts), rule_sentences(facts), label=f"region brief ({facts['region']}, {facts['window_months']}개월)",
+                             max_tokens=900 if with_policy else 700)
     return {**base, **written}
+
+
+def _still_passes(stored: dict, facts: list[dict]) -> bool:
+    """보관해 둔 문장이 지금의 검사를 통과하는지."""
+    try:
+        return not check([BriefSentence(**sentence) for sentence in stored.get("sentences") or []], facts)
+    except (TypeError, ValueError):
+        return False
 
 
 def region_brief(region: str, months: int) -> dict:
@@ -486,6 +605,7 @@ def region_brief(region: str, months: int) -> dict:
     hit = _briefs.get(key)
     if hit and hit[0] > time.time():
         return hit[1]
-    result = stored_or_written("brief", f"{region}:{months}", facts["digest"], lambda: _write(facts))
+    result = stored_or_written("brief", f"{region}:{months}", facts["digest"], lambda: _write(facts), version=BRIEF_VERSION,
+                               valid=lambda stored: _still_passes(stored, facts["facts"]))
     _briefs[key] = (time.time() + (BRIEF_TTL if result["source"] == "llm" else FALLBACK_TTL), result)
     return result
