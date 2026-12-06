@@ -16,11 +16,11 @@ from datetime import datetime, timezone
 from app.services import forecast, llm, market_scan, region_brief
 from app.services.content_store import get_content, read_seed
 from app.services.market_scan import BY_KEY, is_signal, show_base, show_change
+from app.services.policy_context import applies as _applies, content as _content, zone_status  # 지역 브리핑과 같은 판단을 쓴다
 from app.services.regions import SIDO
 
 logger = logging.getLogger(__name__)
 
-CAPITAL = ("서울", "경기", "인천")
 REPORT_TTL = 15 * 60
 GROUPS = (
     ("price", "가격", "매매·전세·월세가 1년 동안 어떻게 움직였나", ("sale_yoy", "jeonse_yoy", "rent_yoy", "jeonse_ratio", "conversion")),
@@ -36,14 +36,6 @@ ROW_NAMES = {
     "net_migration": "순이동자 수 (12개월 합)", "households_yoy": "주민등록 세대수", "sentiment": "주택시장 소비심리지수",
 }
 _reports: dict[str, tuple[float, dict]] = {}
-
-
-def _content(key: str) -> dict | None:
-    """검토한 자료. DB 에 닿지 않으면 저장소에 함께 올린 파일을 읽는다."""
-    try:
-        return get_content(key)
-    except Exception:
-        return read_seed(key)
 
 
 def _ym(period: str) -> str:
@@ -74,60 +66,13 @@ def _groups(cells: dict) -> list[dict]:
 
 # ── 정책 현황 ─────────────────────────────────────────────────────────────
 
-def zone_status(region: str, zones: dict | None) -> dict:
-    """그 시도의 규제지역 상태: 시군구 비중, 지금 지정된 시군구와 지정일."""
-    if not zones or not zones.get("events"):
-        return {"as_of": "", "share": None, "text": "규제지역 자료를 불러오지 못했습니다.", "items": [], "rules": []}
-    last, legend, names = zones["events"][-1], zones.get("state_legend", {}), zones["names"]
-    items = []
-    for index, code in enumerate(zones["codes"]):
-        name = names.get(code, "")
-        if name.split(" ")[0] != region:
-            continue
-        reg, ltp = last["reg"][index], last["ltp"][index]
-        if reg == "0" and ltp == "0":
-            continue
-        state = " · ".join(part for part in (legend.get("reg", {}).get(reg, {}).get("label") if reg != "0" else None,
-                                             legend.get("ltp", {}).get(ltp, {}).get("label") if ltp != "0" else None) if part)
-        designated = [item["date"] for item in zones.get("history", {}).get(code, []) if item["action"] == "지정"]
-        items.append({"name": name.split(" ", 1)[1] if " " in name else name, "code": code, "state": state, "since": max(designated) if designated else None})
-    series = zones.get("shares", {}).get("series", {}).get(region) or []
-    share = series[-1] if series else None
-    if share is None:
-        text = "이 지역의 규제지역 비중 자료가 없습니다."
-    elif share <= 0:
-        text = "규제지역(조정대상지역·투기과열지구·투기지역)이 없습니다."
-    elif share >= 0.999:
-        text = "시군구 전체가 규제지역(조정대상지역·투기과열지구·투기지역)입니다."
-    else:
-        text = f"시군구의 {round(share * 100)}%가 규제지역(조정대상지역·투기과열지구·투기지역)입니다."
-    return {"as_of": zones.get("as_of", ""), "share": share, "text": text, "items": items, "rules": []}
-
-
-def _applies(policy: dict, region: str, share: float | None) -> str:
-    """대책이 이 지역에 해당하는지. 대책의 이름·요약·핵심 내용에 적힌 범위 낱말로만 판단한다."""
-    text = " ".join([policy.get("name", ""), policy.get("summary", "")] + list(policy.get("highlights") or []))
-    capital, zoned = "수도권" in text, bool(policy.get("zone")) or "규제지역" in text
-    if capital and region in CAPITAL:
-        return "수도권을 대상으로 한 조치에 해당합니다."
-    if zoned and share:
-        return "이 지역의 규제지역에 해당합니다."
-    if capital and zoned:
-        return "수도권·규제지역을 대상으로 한 조치로, 이 지역은 직접 대상이 아닙니다."
-    if capital:
-        return "수도권을 대상으로 한 조치로, 이 지역은 직접 대상이 아닙니다."
-    if zoned:
-        return "규제지역을 대상으로 한 조치로, 이 지역에는 규제지역이 없습니다."
-    return "지역을 가리지 않는 조치입니다."
-
-
-def _policy_section(region: str, zone: dict) -> dict:
+def _policy_section(region: str, zone: dict, zones: dict | None = None) -> dict:
     ledger = _content("policy-ledger") or {}
     stance = ledger.get("stance") or {}
     policies = sorted(ledger.get("policies") or [], key=lambda item: item.get("date", ""), reverse=True)
     rows = [{"id": item["id"], "short": item.get("short", ""), "name": item.get("name", ""), "date": item.get("date", ""), "direction": item.get("direction", ""),
              "kind": item.get("kind", ""), "status": item.get("status", ""), "summary": item.get("summary", ""), "checkpoint": item.get("checkpoint", ""),
-             "reading": item.get("reading", ""), "applies": _applies(item, region, zone["share"]),
+             "reading": item.get("reading", ""), "applies": _applies(item, region, zone["share"], zones),
              "url": (item.get("sources") or [{}])[0].get("url")} for item in policies]
     # 규제지역이 있으면, 규제지역을 다룬 시행 중인 대책의 핵심 내용을 함께 싣는다.
     if zone["share"]:
@@ -274,8 +219,9 @@ def report(region: str, *, use_llm: bool = True) -> dict:
     hit = _reports.get(key)
     if hit and hit[0] > time.time():
         return hit[1]
-    zone = zone_status(region, _content("zones"))
-    policy = _policy_section(region, zone)
+    zones = _content("zones")
+    zone = zone_status(region, zones)
+    policy = _policy_section(region, zone, zones)
     try:
         prediction = next((item for item in forecast.get_forecast()["regions"] if item["region"] == region), None)
     except Exception:

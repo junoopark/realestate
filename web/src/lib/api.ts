@@ -104,6 +104,8 @@ export type RegionRow = { key: string; var: string; name: string; label: string;
 export type Fact = { id: string; text: string }
 export type RegionSource = { var: string; label: string; source: string; source_name: string; url: string; period: string | null }
 
+/** 동향 문장에 연결한 대책. 정책 원장에 적힌 것만 온다. fact 는 이 대책을 담은 사실 번호(P2 · P3). */
+export type RegionPolicy = { id: string; short: string; name: string; date: string; status: string; direct: boolean; applies: string; fact: string }
 export type RegionFacts = {
   region: string
   window_months: number
@@ -111,6 +113,7 @@ export type RegionFacts = {
   headline: { word: string; now: string; change: string; direction: number; monthly: string; rank: number; of: number; average: string }
   rows: RegionRow[]
   facts: Fact[]
+  policies?: RegionPolicy[]
   sources: RegionSource[]
   data_fetched_at: string | null
   notes: string[]

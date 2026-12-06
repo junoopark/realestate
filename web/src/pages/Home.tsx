@@ -1,6 +1,7 @@
 // 홈. 기존 KHMI 홈(frontend/index.html: 질문창 · Overview · KHMI Dashboard · 시도별 가격 상승률)의 구성을 그대로 옮겼다.
 // 그 화면에서 mock 이던 두 곳은 실제 API 에 연결했다:
-//  - Overview(시장 동향 및 전망): 숫자는 /ai/region/facts 와 /ai/forecast(코드 계산), 동향 문장만 /ai/region/brief(AI 가 쓰고 검증 후 제공)
+//  - Overview(시장 동향 및 전망): 숫자는 /ai/region/facts 와 /ai/forecast(코드 계산), 동향 문장만 /ai/region/brief(AI 가 쓰고 검증 후 제공).
+//    동향 문장 끝의 정책 문장은 정책 원장에 적힌 최근 대책을 옮긴 것이다 (대책이 가격에 미친 영향은 쓰지 않는다).
 //  - KHMI에게 물어보세요: 질문을 /ask 화면으로 넘긴다
 // 차트의 값은 지표 API(/indicators/bundle) 한 번으로 받는다. 구역마다 따로 불러오므로 하나가 실패해도 나머지는 보인다.
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
@@ -11,7 +12,7 @@ import { RankList, SidoMap } from '../components/SidoMap'
 import { Empty, ErrorBox, Loading } from '../components/States'
 import {
   SIDO, WINDOWS, fetchBundleVars, fetchForecast, fetchLedger, fetchPolicies, fetchRegionBrief, fetchRegionFacts, fetchSignals,
-  type Forecast, type ForecastRegion, type RegionFacts, type WindowMonths,
+  type Forecast, type ForecastRegion, type RegionBrief, type RegionFacts, type RegionPolicy, type WindowMonths,
 } from '../lib/api'
 import { dateDots, fmtAxis, fmtChange, fmtNumber, fmtValue, kstText, periodLabel, signed } from '../lib/format'
 import { divergingScale } from '../lib/scale'
@@ -20,16 +21,19 @@ import { useIndicatorView } from '../lib/telemetry'
 import { useApi, type Loaded } from '../lib/useApi'
 
 const RENT = 'V001' // 아파트 월세통합가격지수 (동향 · 예측의 기준 지표)
-const HOME_VARS = [RENT, 'V002', 'V026']
+// 주요 금리 동향에 그리는 금리 세 가지. 지표는 고정이고, 값은 매일 수집으로 바뀐다.
+const RATES = [['V043', '기준금리'], ['V045', '국고채 3년'], ['V056', '주택담보대출(신규)']] as const
+const HOME_VARS = [RENT, 'V002', 'V026', ...RATES.map(([id]) => id)]
+const CHART_YEARS = 5 // 홈의 차트가 보여 주는 기간
 const COLORS = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)']
 const MAP_METRICS = [['V002', '매매가격'], ['V026', '전세가격'], [RENT, '월세가격']] as const
 const ASKS = ['서울 월세는 요즘 어때?', '10·15 대책은 앞선 대책과 어떻게 이어져?', '전월세전환율이 뭐야?', '세종 전세는 요즘 어때?']
 const ALERT = { up: ['▲ 급등 경계', 'chip-tight'], mid: ['보통', 'chip-plain'], down: ['▼ 급락 경계', 'chip-ease'] } as const
 
-/** 전년동월 대비를 그리려면 보여 줄 기간보다 1년 앞의 값이 필요하다: 6년 전부터 받는다. */
+/** 전년동월 대비를 그리려면 보여 줄 기간(5년)보다 1년 앞의 값이 필요하고, 지표는 한두 달 늦게 공표된다: 7년 전부터 받는다. */
 const startPeriod = () => {
   const now = new Date()
-  return `${now.getFullYear() - 6}-${String(now.getMonth() + 1).padStart(2, '0')}`
+  return `${now.getFullYear() - CHART_YEARS - 2}-${String(now.getMonth() + 1).padStart(2, '0')}`
 }
 /** 받침이 있으면 '은', 없으면 '는'. */
 const topic = (word: string) => `${word}${(word.charCodeAt(word.length - 1) - 0xac00) % 28 ? '은' : '는'}`
@@ -108,9 +112,9 @@ function AskBar() {
 
 type ChartView = 'level' | 'yoy'
 
-/** 월세통합가격지수의 지금까지 흐름과 3개월 예측. 지수 그대로 또는 전년동월 대비(YoY)로 본다. */
-function OutlookChart({ metric, region, months, item, forecast, view, setView }: {
-  metric: Metric; region: string; months: number; item: ForecastRegion | null; forecast: Forecast | null; view: ChartView; setView: (view: ChartView) => void
+/** 월세통합가격지수의 최근 5년 흐름과 3개월 예측. 전년동월 대비(YoY, 기본) 또는 지수 그대로 본다. */
+function OutlookChart({ metric, region, item, forecast, view, setView }: {
+  metric: Metric; region: string; item: ForecastRegion | null; forecast: Forecast | null; view: ChartView; setView: (view: ChartView) => void
 }) {
   const box = useRef<HTMLDivElement>(null)
   useIndicatorView(box, [`${RENT}:sido`], 'index')
@@ -121,7 +125,7 @@ function OutlookChart({ metric, region, months, item, forecast, view, setView }:
   const base = withForecast ? at : values.findLastIndex((value) => value != null)
   if (base < 0) return <p className="chart-empty">이 지역의 월세통합가격지수 자료가 없습니다.</p>
 
-  const from = Math.max(0, base - Math.max(12, months + 1) + 1)
+  const from = Math.max(0, base - CHART_YEARS * 12 + 1)
   // 전년동월 대비: 같은 지수의 12개월 전 값으로 나눈다. 예측 구간도 같은 식이다 (예측 지수 ÷ 1년 전 실제 지수 − 1).
   const convert = (value: number | null, index: number) => {
     if (view === 'level' || value == null) return value
@@ -140,15 +144,16 @@ function OutlookChart({ metric, region, months, item, forecast, view, setView }:
   const periods = [...pastPeriods, ...path.map((step) => step.period)]
   const format = view === 'yoy' ? changeFormat(1) : (value: number, axis?: boolean) => (axis ? fmtAxis(value) : value.toFixed(1))
   const text = (value: number | null) => (value == null ? '–' : format(value))
-  const subtitle = `${view === 'yoy' ? '전년동월 대비 증감률(%)' : '지수'} · 월 · 최근 ${past.length}개월${withForecast ? ` + 향후 ${path.length}개월 예측` : ''}`
+  const span = past.length >= CHART_YEARS * 12 ? `최근 ${CHART_YEARS}년` : `최근 ${past.length}개월`
+  const subtitle = `${view === 'yoy' ? '전년동월 대비 증감률(%)' : '지수'} · 월 · ${span}${withForecast ? ` + 향후 ${path.length}개월 예측` : ''}`
   const end = periods.length - 1
   return (
     <div ref={box}>
       <div className="chart-tools">
         <p className="chart-title">아파트 월세통합가격지수 · {region}<span>{subtitle}</span></p>
         <div className="text-tabs" role="group" aria-label="차트 값">
-          <button type="button" aria-pressed={view === 'level'} onClick={() => setView('level')}>지수</button>
           <button type="button" aria-pressed={view === 'yoy'} onClick={() => setView('yoy')}>전년동월 대비(YoY)</button>
+          <button type="button" aria-pressed={view === 'level'} onClick={() => setView('level')}>지수</button>
         </div>
       </div>
       <LineChart periods={periods} height={270} zeroLine={view === 'yoy'} format={format}
@@ -183,6 +188,48 @@ function outlookSentences(item: ForecastRegion, forecast: Forecast, region: stri
   return sentences
 }
 
+/** 정책 문장 속 대책 이름을 그 대책의 화면으로 잇는다. 문장에서 이름을 찾지 못한 대책은 문장 뒤에 따로 잇는다 (줄을 늘리지 않으려고 이름 자체를 링크로 쓴다). */
+function PolicyLine({ text, items }: { text: string; items: RegionPolicy[] }) {
+  const hits = items
+    .map((item) => ({ item, label: [item.name, item.name.replace(/\s*\(.*\)$/, ''), item.short].find((word) => word && text.includes(word)) ?? '' }))
+    .filter((hit) => hit.label)
+    .map((hit) => ({ ...hit, at: text.indexOf(hit.label) }))
+    .sort((a, b) => a.at - b.at)
+  const parts: ReactNode[] = []
+  const inText = new Set<string>()
+  let cursor = 0
+  for (const hit of hits) {
+    if (hit.at < cursor) continue   // 다른 이름과 겹치면 건너뛴다
+    parts.push(text.slice(cursor, hit.at), <Link key={hit.item.id} to={`/policy?id=${hit.item.id}`}>{hit.label}</Link>)
+    cursor = hit.at + hit.label.length
+    inText.add(hit.item.id)
+  }
+  parts.push(text.slice(cursor))
+  const rest = items.filter((item) => !inText.has(item.id))
+  return (
+    <p className="ol-policy">
+      <span className="ol-tag">정책</span>{parts}
+      {rest.length > 0 && <span className="ol-policy-links">{rest.map((item) => <Link key={item.id} to={`/policy?id=${item.id}`}>{item.short} »</Link>)}</span>}
+    </p>
+  )
+}
+
+/** 동향 평가 문장. 통계 문장과 정책 문장을 단락으로 나눈다. */
+function BriefText({ brief, facts }: { brief: RegionBrief; facts: RegionFacts | null }) {
+  const isPolicy = (sentence: RegionBrief['sentences'][number]) => sentence.facts.length > 0 && sentence.facts.every((id) => id.startsWith('P'))
+  const join = (list: RegionBrief['sentences']) => list.map((sentence) => sentence.text).join(' ')
+  const market = brief.sentences.filter((sentence) => !isPolicy(sentence))
+  const policy = brief.sentences.filter(isPolicy)
+  const cited = new Set(policy.flatMap((sentence) => sentence.facts))
+  const linked = (facts?.policies ?? []).filter((item) => cited.has(item.fact))
+  return (
+    <>
+      {market.length > 0 && <p>{join(market)}</p>}
+      {policy.length > 0 && <PolicyLine text={join(policy)} items={linked} />}
+    </>
+  )
+}
+
 function Evidence({ facts }: { facts: RegionFacts }) {
   return (
     <details className="ol-evidence">
@@ -211,7 +258,7 @@ function Evidence({ facts }: { facts: RegionFacts }) {
 function Outlook({ series, forecast }: { series: Loaded<Bundle>; forecast: Loaded<Forecast> }) {
   const [region, setRegion] = useState<string>('서울')
   const [months, setMonths] = useState<WindowMonths>(3)
-  const [view, setView] = useState<ChartView>('level')
+  const [view, setView] = useState<ChartView>('yoy')
   const facts = useApi(`facts:${region}:${months}`, (signal) => fetchRegionFacts(region, months, signal))
   const brief = useApi(`brief:${region}:${months}`, (signal) => fetchRegionBrief(region, months, signal))
   // 조건을 바꾸면 새 응답이 올 때까지 이전 조건의 자료가 남아 있다: 지금 고른 지역·기간의 것만 쓴다.
@@ -226,7 +273,7 @@ function Outlook({ series, forecast }: { series: Loaded<Bundle>; forecast: Loade
     <section aria-labelledby="outlook-title">
       <div className="sec-head">
         <h2 className="sec-title" id="outlook-title">Overview</h2>
-        <span className="sec-sub">시장 동향 및 전망 · 숫자는 지표에서 계산 · 문장은 AI가 쓰고 검증</span>
+        <span className="sec-sub">시장 동향과 최근 정책, 전망 · 숫자는 지표에서 계산 · 문장은 AI가 쓰고 검증</span>
         <div className="sec-tools">
           <label className="seg-group"><span className="seg-label">지역</span>
             <select value={region} onChange={(event) => setRegion(event.target.value)}>{SIDO.map((name) => <option key={name}>{name}</option>)}</select>
@@ -276,7 +323,7 @@ function Outlook({ series, forecast }: { series: Loaded<Bundle>; forecast: Loade
 
             <div className="ol-text">
               <h4>동향 평가</h4>
-              {written ? <p>{written.sentences.map((sentence) => sentence.text).join(' ')}</p>
+              {written ? <BriefText brief={written} facts={data} />
                 : brief.status === 'error' || brief.status === 'empty'
                   ? <p className="note">{brief.message ?? '문장을 받지 못했습니다.'} 숫자는 오른쪽 ‘근거 지표’에서 볼 수 있습니다. <button type="button" className="text-button" onClick={brief.reload}>다시 시도</button></p>
                   : <Loading label="지표를 문장으로 옮기고, 문장의 숫자를 근거와 대조하고 있습니다…" lines={3} />}
@@ -298,7 +345,7 @@ function Outlook({ series, forecast }: { series: Loaded<Bundle>; forecast: Loade
             {series.status === 'loading' && <Loading label="지수의 흐름을 불러오고 있습니다…" lines={5} />}
             {series.status === 'error' && <ErrorBox message={series.message ?? ''} onRetry={series.reload} />}
             {series.data && (metric
-              ? <OutlookChart metric={metric} region={region} months={months} item={item} forecast={forecast.data} view={view} setView={setView} />
+              ? <OutlookChart metric={metric} region={region} item={item} forecast={forecast.data} view={view} setView={setView} />
               : <Empty message="월세통합가격지수 자료가 없습니다." />)}
             {(facts.status === 'error' || facts.status === 'empty') && <ErrorBox message={facts.message ?? '지표를 받지 못했습니다.'} onRetry={facts.reload} />}
             {data && <Evidence facts={data} />}
@@ -306,6 +353,7 @@ function Outlook({ series, forecast }: { series: Loaded<Bundle>; forecast: Loade
         </div>
         <p className="ol-foot">
           동향의 숫자는 공표된 통계에서 서버 코드가 계산하고, AI는 그 숫자를 문장으로 옮기기만 합니다(숫자·부호·기준 월을 근거와 대조해 통과한 문장만 표시).
+          정책 문장은 공식 발표를 정리한 정책 원장의 내용을 옮긴 것이며, 대책이 가격에 미친 영향은 다루지 않습니다.
           전망은 예측 모델의 결과이며 확정된 값이 아닙니다. 이 내용은 참고 자료이며 투자 권유가 아닙니다.
         </p>
       </article>
@@ -313,7 +361,7 @@ function Outlook({ series, forecast }: { series: Loaded<Bundle>; forecast: Loade
   )
 }
 
-// ── KHMI Dashboard: 주택시장 가격 동향 · 주요 정책 동향 ───
+// ── KHMI Dashboard: 주택시장 가격 동향 · 주요 금리 동향 · 주요 정책 동향 ───
 
 /** 지표 묶음을 기다리는 칸: 불러오는 중 · 오류 · 자료 있음. */
 function WithSeries({ series, label, children }: { series: Loaded<Bundle>; label: string; children: (bundle: Bundle) => ReactNode }) {
@@ -323,7 +371,7 @@ function WithSeries({ series, label, children }: { series: Loaded<Bundle>; label
 }
 
 function PriceTrend({ bundle }: { bundle: Bundle }) {
-  const [view, setView] = useState<'level' | 'yoy' | 'mom'>('level')
+  const [view, setView] = useState<'level' | 'yoy' | 'mom'>('mom')
   const box = useRef<HTMLDivElement>(null)
   useIndicatorView(box, [`${RENT}:sido`], 'index')
   const metric = metricsFor(bundle, RENT, 'sido').list[0]
@@ -333,9 +381,9 @@ function PriceTrend({ bundle }: { bundle: Bundle }) {
   const first = regions[0]
   const text = describe(undefined, metric, first)
   const rows = regions.map((name) => (view === 'level' ? metric.series[name] : changeSeries(metric.series[name], view === 'mom' ? 1 : 12, 'pct')))
-  const cut = sliceYears(metric.periods, rows, 3)
+  const cut = sliceYears(metric.periods, rows, CHART_YEARS)
   const viewLabel = view === 'level' ? '수준' : view === 'yoy' ? changeName(metric) : '전월 대비'
-  const subtitle = `${view === 'level' ? '지수' : `${viewLabel} 증감률(%)`} · 월`
+  const subtitle = `${view === 'level' ? '지수' : `${viewLabel} 증감률(%)`} · 월 · 최근 ${CHART_YEARS}년`
   const source = `자료: 한국부동산원 R-ONE, ${dataBase(metric)}`
   const position = recentPosition(metric, first)
   const chart = cut.rows.map((values, index) => ({ key: regions[index], name: regions[index], color: COLORS[index], values }))
@@ -346,13 +394,13 @@ function PriceTrend({ bundle }: { bundle: Bundle }) {
       <div className="chart-tools">
         <p className="chart-title">아파트 월세통합가격지수<span>{subtitle}</span></p>
         <DownloadButton payload={{
-          varId: metric.var, scope: metric.scope, title: '아파트 월세통합가격지수', subtitle, source, view, viewLabel, range: '3',
+          varId: metric.var, scope: metric.scope, title: '아파트 월세통합가격지수', subtitle, source, view, viewLabel, range: String(CHART_YEARS),
           sourceTable: metric.source ?? '', method: metric.method ?? '', release: metric.release ?? '', periods: cut.periods,
           series: chart.map((line) => ({ name: line.name, values: line.values })),
         }} />
       </div>
       <div className="text-tabs" role="group" aria-label="차트 값">
-        {([['level', '수준'], ['yoy', '전년동월 대비'], ['mom', '전월 대비']] as const).map(([value, label]) => (
+        {([['mom', '전월 대비'], ['yoy', '전년동월 대비'], ['level', '수준']] as const).map(([value, label]) => (
           <button key={value} type="button" aria-pressed={view === value} onClick={() => setView(value)}>{label}</button>
         ))}
       </div>
@@ -368,6 +416,61 @@ function PriceTrend({ bundle }: { bundle: Bundle }) {
         {position && <li>{first}의 현재 수준은 {position}{/최고$|최저$/.test(position) ? '치' : ''}입니다.</li>}
       </ul>
       <p className="byline">수치에서 자동으로 만든 요약 | <Link to="/dashboard/rental" className="more">④ 임대시장 수급 »</Link></p>
+    </div>
+  )
+}
+
+/** 주요 금리 동향: 기준금리 · 국고채 3년 · 주택담보대출(신규) 금리의 최근 5년. */
+function RateTrend({ bundle }: { bundle: Bundle }) {
+  const box = useRef<HTMLDivElement>(null)
+  const metrics = RATES.map(([id]) => metricsFor(bundle, id, 'sido').list[0])
+  useIndicatorView(box, RATES.map(([id]) => `${id}:nation`), 'index')
+  if (metrics.some((metric) => !metric)) return <Empty message="금리 자료가 없습니다." />
+  // 세 금리의 공표 월이 달라, 달을 하나로 모아 놓고 맞춘다.
+  const periods = [...new Set(metrics.flatMap((metric) => metric.periods))].sort()
+  const rows = metrics.map((metric) => {
+    const values = Object.values(metric.series)[0] ?? []
+    const byPeriod = new Map(metric.periods.map((period, index) => [period, values[index]]))
+    return periods.map((period) => byPeriod.get(period) ?? null)
+  })
+  const cut = sliceYears(periods, rows, CHART_YEARS)
+  // 금리마다: 최신값과 그 달, 1년 전 값과의 차이(%p).
+  const latest = rows.map((values) => {
+    const index = values.findLastIndex((value) => value != null)
+    if (index < 0) return null
+    const before = values[index - 12]
+    return { period: periods[index], value: values[index] as number, change: before == null ? null : (values[index] as number) - before }
+  })
+  const [base, bond, loan] = latest
+  const bondThen = loan ? rows[1][periods.indexOf(loan.period)] : null
+  const rate = (value: number) => `${value.toFixed(2)}%`
+  const title = '기준금리 · 국고채 3년 · 주택담보대출'
+  const subtitle = `연% · 월 · 최근 ${CHART_YEARS}년`
+  const source = `자료: 한국은행 ECOS, ${dataBase(metrics[0])}`
+  const chart = cut.rows.map((values, index) => ({ key: RATES[index][0], name: RATES[index][1], color: COLORS[index], values }))
+  const headline = [base && `기준금리 ${rate(base.value)}`, loan && `주택담보대출 ${rate(loan.value)}`].filter(Boolean).join(', ')
+  return (
+    <div ref={box}>
+      <p className="meta-line">전국 · 한국은행{base ? ` | ${periodLabel(base.period, true)} 기준` : ''}</p>
+      <h4 className="col-headline">{headline || '금리 자료를 받지 못했습니다'}</h4>
+      <div className="chart-tools">
+        <p className="chart-title">{title}<span>{subtitle}</span></p>
+        <DownloadButton payload={{
+          varId: RATES.map(([id]) => id).join('+'), scope: 'nation', title, subtitle, source, view: 'level', viewLabel: '수준', range: String(CHART_YEARS),
+          sourceTable: metrics.map((metric) => metric.source ?? '').join(' · '), periods: cut.periods, series: chart.map((line) => ({ name: line.name, values: line.values })),
+        }} />
+      </div>
+      <LineChart periods={cut.periods} series={chart} height={240} label={`${title} 추이`} format={(value, axis) => (axis ? `${fmtAxis(value)}%` : rate(value))} />
+      <p className="chart-note">{source}</p>
+      <ul className="bullets">
+        {latest.map((item, index) => item && (
+          <li key={RATES[index][0]}>
+            {RATES[index][1]} {rate(item.value)} ({periodLabel(item.period, true)}){item.change != null && `, 1년 전보다 ${signed(item.change, 2, '%p')}`}
+          </li>
+        ))}
+        {loan && bond && bondThen != null && <li>같은 달({periodLabel(loan.period, true)}) 주택담보대출 금리와 국고채 3년 금리의 차이는 {fmtNumber(loan.value - bondThen, 2)}%p입니다.</li>}
+      </ul>
+      <p className="byline">수치에서 자동으로 만든 요약 | <Link to="/dashboard" className="more">① 거시·금융 »</Link></p>
     </div>
   )
 }
@@ -554,9 +657,11 @@ function PriceMap({ series }: { series: Loaded<Bundle> }) {
           </div>
         </div>
       </div>
-      {series.status === 'loading' && <Loading label="17개 시도의 가격지수를 불러오고 있습니다…" lines={5} />}
-      {series.status === 'error' && <ErrorBox message={series.message ?? ''} onRetry={series.reload} />}
-      {series.data && (metric ? <PriceMapBody key={varId} metric={metric} name={name} change={change} /> : <Empty message="이 지표는 시도별 자료가 없습니다." />)}
+      <div className="home-box map-box">
+        {series.status === 'loading' && <Loading label="17개 시도의 가격지수를 불러오고 있습니다…" lines={5} />}
+        {series.status === 'error' && <ErrorBox message={series.message ?? ''} onRetry={series.reload} />}
+        {series.data && (metric ? <PriceMapBody key={varId} metric={metric} name={name} change={change} /> : <Empty message="이 지표는 시도별 자료가 없습니다." />)}
+      </div>
     </section>
   )
 }
@@ -575,10 +680,14 @@ export function Home() {
           <h2 className="sec-title" id="dash-title">KHMI Dashboard</h2>
           <Link to="/dashboard" className="more">부동산 데이터 »</Link>
         </div>
-        <div className="home-row">
+        <div className="home-row home-box">
           <article className="home-col" aria-labelledby="price-title">
             <h3 className="col-title" id="price-title">주택시장 가격 동향</h3>
             <WithSeries series={series} label="가격지수를 불러오고 있습니다…">{(bundle) => <PriceTrend bundle={bundle} />}</WithSeries>
+          </article>
+          <article className="home-col" aria-labelledby="rate-title">
+            <h3 className="col-title" id="rate-title">주요 금리 동향</h3>
+            <WithSeries series={series} label="금리 자료를 불러오고 있습니다…">{(bundle) => <RateTrend bundle={bundle} />}</WithSeries>
           </article>
           <article className="home-col" aria-labelledby="policy-title">
             <div className="col-head"><h3 className="col-title" id="policy-title">주요 정책 동향</h3><Link to="/policy/news" className="more">부동산 정책 »</Link></div>
@@ -593,7 +702,7 @@ export function Home() {
           <h2 className="sec-title" id="insight-title">KHMI Insight</h2>
           <span className="sec-sub">평소와 다른 움직임 · 3개월 뒤 월세 · 정책 기조</span>
         </div>
-        <div className="home-row even">
+        <div className="home-row even home-box">
           <article className="home-col" aria-labelledby="signal-title">
             <div className="col-head"><h3 className="col-title" id="signal-title">시장 특이점</h3><Link to="/signals" className="more">전체 보기 »</Link></div>
             <SignalsColumn />

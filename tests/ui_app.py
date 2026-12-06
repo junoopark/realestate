@@ -19,7 +19,7 @@ from playwright.sync_api import expect, sync_playwright
 BASE = (sys.argv[1] if len(sys.argv) > 1 else os.getenv("KHMI_UI_BASE", "http://127.0.0.1:5173")).rstrip("/")
 OUT = Path(__file__).resolve().parents[1] / "tmp" / "ui"
 ROUTES = ["/", "/region", "/region/compare", "/region/report", "/forecast", "/signals", "/policy", "/policy/news", "/policy/history", "/policy/zones",
-          "/dashboard", "/dashboard/rental", "/ask", "/about", "/learn", "/usage"]
+          "/dashboard", "/dashboard/rental", "/ask", "/about", "/about/notes", "/learn", "/usage"]
 SLOW = 40_000   # 지표 묶음을 처음 받을 때는 오래 걸릴 수 있다
 
 
@@ -42,15 +42,20 @@ def basic_flow(page):
     expect(overview.locator(".ol-verdict strong").first).to_be_visible(timeout=SLOW)      # 동향 평가 (코드가 계산)
     expect(overview.locator(".ol-verdict strong").nth(1)).to_be_visible(timeout=SLOW)     # 예측 (예측 모델 결과)
     expect(overview.locator(".ol-text p").first).to_be_visible(timeout=SLOW)              # 검증한 문장
-    # 월세통합가격지수 차트: 지수 ↔ 전년동월 대비(YoY)
+    # 월세통합가격지수 차트: 전년동월 대비(YoY)가 먼저 보이고(최근 5년), 지수로 바꿀 수 있다
     chart = overview.locator(".ol-right")
     expect(chart.locator(".chart-plot")).to_be_visible(timeout=SLOW)
-    expect(chart.locator(".chart-title")).to_contain_text("지수 · 월")
-    chart.get_by_role("button", name="전년동월 대비(YoY)").click()
-    expect(chart.locator(".chart-title")).to_contain_text("전년동월 대비 증감률(%)")
+    expect(chart.locator(".chart-title")).to_contain_text("전년동월 대비 증감률(%) · 월 · 최근 5년")
     expect(chart.get_by_text(re.compile(r"\d{4}년 \d+월 [+−-]\d+\.\d% → \d{4}년 \d+월 예측 [+−-]\d+\.\d%"))).to_be_visible()
     chart.get_by_role("button", name="지수", exact=True).click()
     expect(chart.locator(".chart-title")).to_contain_text("지수 · 월")
+    chart.get_by_role("button", name="전년동월 대비(YoY)").click()
+    expect(chart.locator(".chart-title")).to_contain_text("전년동월 대비 증감률(%)")
+    # KHMI Dashboard: 가격(전월 대비가 먼저) · 주요 금리 · 정책 세 칸
+    dash = page.locator("section[aria-labelledby='dash-title']")
+    expect(dash.locator(".col-title")).to_have_text(["주택시장 가격 동향", "주요 금리 동향", "주요 정책 동향"])
+    expect(dash.get_by_role("button", name="전월 대비", exact=True)).to_have_attribute("aria-pressed", "true", timeout=SLOW)
+    expect(dash.locator("article[aria-labelledby='rate-title'] .chart-plot")).to_be_visible(timeout=SLOW)
     # 지역과 기간을 바꾸면 제목과 숫자가 따라 바뀐다 (1 · 3 · 6 · 12 · 24개월)
     overview.get_by_label("지역").select_option("세종")
     overview.get_by_role("button", name="24개월").click()
@@ -85,24 +90,33 @@ def basic_flow(page):
     page.get_by_label("정책 검색").fill("없는낱말zz")
     expect(page.get_by_text("찾는 정책이 없습니다")).to_be_visible()                      # 빈 결과
     page.get_by_label("정책 검색").fill("")
-    # 부동산 정책 › 새 발표 모니터링 · 수집 출처 · 방법 (주소의 ?tab=)
+    # 부동산 정책 › 새 발표 모니터링 (주소의 ?tab=). 수집 출처와 고르는 기준은 사이트 소개로 옮겼고, 예전 주소는 그리로 넘긴다
     page.locator(".subnav").get_by_role("link", name="새 발표 모니터링").click()
     expect(page).to_have_url(re.compile(r"/policy/news\?tab=monitor$"))
     expect(page.get_by_role("heading", level=1)).to_have_text("새 발표 모니터링")
     expect(page.locator(".subnav a[aria-current='page']")).to_have_text("새 발표 모니터링")
+    page.goto(BASE + "/policy/news?tab=sources")
+    expect(page).to_have_url(re.compile(r"/about#policy-sources$"))
+    expect(page.locator("#policy-sources h3")).to_have_text("정책 발표를 모으고 고르는 기준")
+    # 사이트 소개는 여섯 절. 만든 과정의 기록은 메뉴에 없는 개발 기록에 따로 있다
+    expect(page.locator(".about-part")).to_have_count(6)
+    expect(page.locator(".num-rows > li")).to_have_count(5)
+    for gone in ("강점과 약점, 기회와 위협", "써 보며 고친 것", "틀렸던 것과 고친 것", "남은 한계"):
+        expect(page.get_by_role("heading", name=gone)).to_have_count(0)
+    expect(page.locator("#site-nav").get_by_role("link", name="개발 기록")).to_have_count(0)
+    page.locator("#team").get_by_role("link", name="개발 기록").click()
+    expect(page).to_have_url(re.compile(r"/about/notes$"))
+    for kept in ("강점과 약점, 기회와 위협", "써 보며 고친 것", "틀렸던 것과 고친 것", "남은 한계"):
+        expect(page.get_by_role("heading", name=kept)).to_be_visible()
 
 
 def region_flow(page):
-    """세종으로 옮기는 사람: 지역 흐름, 전세·월세 비용 계산, 보고서."""
+    """세종으로 옮기는 사람: 지역 흐름, 보고서, 비교, 예측."""
     page.goto(BASE + "/region?region=세종")
     expect(page.locator("#brief-title")).to_contain_text("세종", timeout=SLOW)
     expect(page.locator("#table-title + p + div table tbody tr, section[aria-labelledby='table-title'] tbody tr")).to_have_count(8)
     expect(page.locator(".sentences li").first).to_be_visible(timeout=SLOW)
-    cost = page.locator("#cost")
-    expect(cost.locator(".tile-value").first).to_be_visible(timeout=SLOW)
-    before = cost.locator(".tile-value").nth(1).inner_text()
-    cost.get_by_label("가진 돈 (만 원)").fill("30000")
-    assert cost.locator(".tile-value").nth(1).inner_text() != before                      # 전세 대출 이자가 다시 계산된다
+    expect(page.locator("#cost")).to_have_count(0)                                        # 한 달 비용 계산은 뺐다
     page.goto(BASE + "/region/report?region=세종")
     for title in ("1. 지역 상황", "2. 정책 현황", "3. 주의할 점"):
         expect(page.get_by_role("heading", name=title)).to_be_visible(timeout=SLOW)
@@ -118,6 +132,9 @@ def region_flow(page):
     page.goto(BASE + "/forecast")
     expect(page.locator("section[aria-labelledby='all-title'] tbody tr")).to_have_count(17, timeout=SLOW)
     expect(page.get_by_text("경보는 예측값이 기준을 넘는지만 본 것입니다")).to_be_visible()   # 경보의 과거 성적을 경보 아래에 둔다
+    model = page.locator("section[aria-labelledby='model-title'], [aria-labelledby='model-title']").first
+    expect(model.locator(".steps > li")).to_have_count(6)                                 # 예측 모델을 만든 여섯 단계
+    expect(model.locator(".walk")).to_be_visible()                                        # 이번 예측을 숫자로 따라가 본 것
 
 
 def other_screens(page):

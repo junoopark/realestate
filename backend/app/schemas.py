@@ -156,14 +156,26 @@ class RegionSourceOut(BaseModel):
     period: str | None = Field(default=None, description="받은 자료의 가장 최근 시점")
 
 
+class RegionPolicyOut(BaseModel):
+    id: str = Field(description="정책 원장의 대책 ID (예: p1015)")
+    short: str = Field(description="짧은 이름 (예: 10·15 대책)")
+    name: str
+    date: str = Field(description="발표일 'YYYY-MM-DD'")
+    status: str = Field(description="단계 (예: 시행, 계획)")
+    direct: bool = Field(description="이 지역이 직접 대상인지")
+    applies: str = Field(description="이 지역에 해당하는지 설명한 문장")
+    fact: str = Field(description="이 대책을 담은 사실 번호 (P2 또는 P3)")
+
+
 class RegionFactsOut(BaseModel):
-    """지역 브리핑의 숫자. 모두 서버 코드가 지표 API 값으로 계산한다 (LLM 을 부르지 않는다)."""
+    """지역 브리핑의 숫자와 정책 사실. 숫자는 서버 코드가 지표 API 값으로 계산하고, 정책은 정책 원장에서 읽는다 (LLM 을 부르지 않는다)."""
     region: str
     window_months: int
     period: str = Field(description="월세통합가격지수 기준 월")
     headline: RegionHeadlineOut
     rows: list[RegionRowOut]
     facts: list[FactOut]
+    policies: list[RegionPolicyOut] = Field(default=[], description="문장에 연결한 최근 대책. 정책 원장에 적힌 것만 싣는다")
     sources: list[RegionSourceOut]
     data_fetched_at: str | None = Field(default=None, description="지표를 기관에서 마지막으로 받은 시각(UTC)")
     notes: list[str] = []

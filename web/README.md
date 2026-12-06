@@ -10,19 +10,20 @@ React 19, react-router 7, Vite, TypeScript로 만들었고 빌드 결과는 정�
 
 | 주소 | 화면 | 자료 |
 |---|---|---|
-| `/` | 홈: 질문 칸, Overview(지역·기간별 동향과 전망, 지수/전년동월 대비 차트), KHMI Dashboard, KHMI Insight, 시도별 가격 상승률 지도 | 지표 묶음, `/ai/region/facts`·`brief`, `/ai/forecast`, `/ai/signals`, `/policies`, `/policies/ledger` |
-| `/region` | 지역별 동향: AI 문장, 월세 예측, 지표 표, 2016년 이후 흐름과 정책 시점, 다른 시도와 비교, 전세·월세 비용 계산 | `/ai/region/facts`·`brief`, `/ai/forecast`, 지표 묶음 |
+| `/` | 홈: 질문 칸, Overview(지역·기간별 동향과 전망, 통계와 최근 정책을 이은 문장, 최근 5년 전년동월 대비/지수 차트), KHMI Dashboard(가격 · 주요 금리 · 정책), KHMI Insight, 시도별 가격 상승률 지도 | 지표 묶음, `/ai/region/facts`·`brief`, `/ai/forecast`, `/ai/signals`, `/policies`, `/policies/ledger` |
+| `/region` | 지역별 동향: AI 문장, 월세 예측, 지표 표, 2016년 이후 흐름과 정책 시점, 다른 시도와 비교 | `/ai/region/facts`·`brief`, `/ai/forecast`, 지표 묶음 |
 | `/region/compare` | 지역 비교: 17개 시도를 관점(월세 수익 · 거주 결정 · 공급·수요)별 표로 | `/ai/regions/table` |
 | `/region/report` | 지역 검토 보고서: 지역 상황, 정책 현황, 주의할 점. 인쇄·복사 | `/ai/region/report` |
-| `/forecast` | 예측 지표: 아파트 월세 3개월, 80% 범위, 경보, 검증 결과 | `/ai/forecast` |
+| `/forecast` | 예측 지표: 아파트 월세 3개월, 80% 범위, 경보, 검증 결과, 모델을 만든 순서 | `/ai/forecast` |
 | `/signals` | 시장 특이점: 지표 × 지역 열지도와 목록, AI 요약 | `/ai/signals`·`/ai/signals/brief` |
 | `/policy` | 정책 기조와 대책: 기조 지수, 분야별 흐름, 대책별 AI 브리핑과 점검 지표 | `/policies/ledger`, `/ai/policy/brief` |
-| `/policy/news` | 주요 정책 정리(자동 요약). `?tab=monitor` 새 발표 모니터링, `?tab=sources` 수집 출처 · 방법 | `/policies`, `/policies/monitor` |
+| `/policy/news` | 주요 정책 정리(자동 요약). `?tab=monitor` 새 발표 모니터링 (예전 `?tab=sources` 는 `/about#policy-sources` 로 넘긴다) | `/policies`, `/policies/monitor` |
 | `/policy/history` | 최근 10년 정책 히스토리 | `/policies/history` |
 | `/policy/zones` | 시기별 규제지역 지도 (시군구) | `/zones` |
 | `/dashboard`, `/dashboard/:driver` | 지표 대시보드: 6개 동인의 전체 지표, 시도 비교, 내려받기 | 지표 묶음 |
 | `/ask` | KHMI에게 묻기(AI 챗봇): 근거 번호가 붙은 답 | `/ai/ask` |
-| `/about`, `/learn`, `/usage` | 소개(아키텍처·품질), 부동산 기초, 이용 통계 | `/knowledge`, `/usage`, 수집 상태 |
+| `/about`, `/learn`, `/usage` | 사이트 소개(문제·쓰는 법·자료·AI·개인정보), 부동산 기초, 이용 통계 | `/knowledge`, `/usage`, `/policies`, 수집 상태 |
+| `/about/notes` | 개발 기록: 만든 과정의 기록(SWOT·개선 사례·구조·프롬프트·검사·속도·비용·한계). 메뉴에는 없고 사이트 소개 맨 아래에서만 간다 | 없음 (고정 글) |
 | `/classic/…` | 통합 전의 정적 화면 (전반기 대시보드, 발표 자료, API 실습) | `frontend/` 를 빌드 전에 복사 |
 
 이전 주소(`/policies.html`, `/learn.html` 등)는 새 주소로 넘어간다(`vercel.json` 의 redirects, 개발 서버에서는 `App.tsx`).

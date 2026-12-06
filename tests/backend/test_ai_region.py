@@ -1,4 +1,4 @@
-"""지역 브리핑: 숫자 계산, AI 문장 검사, 다시 요청과 규칙 문장 대체. 네트워크와 실제 LLM 은 쓰지 않는다."""
+"""지역 브리핑: 숫자 계산, 정책 사실, AI 문장 검사, 다시 요청과 규칙 문장 대체. 네트워크와 실제 LLM 은 쓰지 않는다."""
 
 import pytest
 from fastapi.testclient import TestClient
@@ -37,6 +37,18 @@ def metrics():
     }
 
 
+# 정책 원장과 규제지역 이력에서 읽은 것처럼 꾸민 정책 맥락. 서울에만 두고, 다른 지역은 정책 사실이 없는 경우로 쓴다.
+POLICY = {
+    "zone": {"as_of": "2026-07-05", "share": 1.0, "text": "시군구 전체가 규제지역(조정대상지역·투기과열지구·투기지역)입니다.", "items": [], "rules": []},
+    "latest": {"id": "p0921", "short": "주거안정플랜", "name": "주거안정플랜", "date": "2026-09-21", "kind": "supply", "status": "계획",
+               "summary": "2030년까지 공적주택 119만 호를 공급하는 계획을 발표했습니다.", "direct": True, "applies": "지역을 가리지 않는 조치입니다."},
+    "rule": {"id": "p1015", "short": "10·15 대책", "name": "10·15 주택시장 안정화 대책", "date": "2025-10-15", "kind": "tight", "status": "시행",
+             "summary": "서울 전역과 경기 12개 지역의 규제를 강화했습니다.", "direct": True, "applies": "이 지역의 규제지역을 바꾼 조치입니다."},
+    "as_of": "2026-11-21",
+}
+NO_POLICY = {"zone": None, "latest": None, "rule": None, "as_of": ""}
+
+
 class S:  # 검사 대상 문장
     def __init__(self, text, *facts):
         self.text, self.facts = text, list(facts)
@@ -49,6 +61,7 @@ def isolated(monkeypatch):
     monkeypatch.setattr(llm, "ask_json", lambda *a, **k: pytest.fail("LLM must not be called here"))
     monkeypatch.setattr(rb, "fetch_metrics", lambda: pytest.fail("network must not be used"))
     monkeypatch.setattr(rb, "load_metrics", metrics)
+    monkeypatch.setattr(rb, "load_policy", lambda region: POLICY if region == "서울" else NO_POLICY)
     rb._briefs.clear()
     cache.clear("ai:")
 
@@ -89,7 +102,7 @@ def test_facts_are_computed_from_the_series():
     assert rows["unsold"]["now"] == "1,234호" and rows["unsold"]["change"] == "+23.4%"
     assert rows["unsold"]["of"] == 16                                                             # 광주는 그 달 값이 없다
     texts = {item["id"]: item["text"] for item in facts["facts"]}
-    assert set(texts) == {f"F{n}" for n in range(1, 11)}
+    assert set(texts) == {f"F{n}" for n in range(1, 11)} | {"P1", "P2", "P3"}
     assert "+3.0%" in texts["F2"] and "17개 시도 가운데 1위" in texts["F2"]
     assert "-0.6%" in texts["F4"] and "0.0%" in texts["F5"]
     assert texts["F6"] == "아파트 월세수급동향 지수는 2026년 12월 기준 105.2이고, 1년 전 값은 101.6입니다."
@@ -196,10 +209,121 @@ def test_periods_ignore_spans_and_bare_years():
 
 
 def test_check_limits_sentence_count():
-    facts = rb.region_facts("서울", 3, metrics())["facts"]
+    """문장은 2~4개. 정책 사실이 있어도 같다 (통계 문장 3개 + 정책 문장 1개)."""
+    plain = rb.region_facts("부산", 3, metrics())["facts"]
+    one = S("부산의 월세통합가격지수는 2026년 12월 기준 100.0입니다.", "F1")
+    assert "2~4개" in rb.check([one], plain)[0]
+    assert rb.check([one] * 4, plain) == [] and "2~4개" in rb.check([one] * 5, plain)[0]
+    with_policy = rb.region_facts("서울", 3, metrics())["facts"]
     one = S("서울의 월세통합가격지수는 2026년 12월 기준 104.0입니다.", "F1")
-    assert "2~4개" in rb.check([one], facts)[0]
-    assert "2~4개" in rb.check([one] * 5, facts)[0]
+    assert rb.check([one] * 4, with_policy) == [] and "2~4개" in rb.check([one] * 5, with_policy)[0]
+
+
+def test_policy_facts_come_from_the_ledger_and_zone_history():
+    facts = rb.region_facts("서울", 3, metrics())
+    texts = {item["id"]: item["text"] for item in facts["facts"]}
+    assert texts["P1"] == "서울은 2026년 7월 5일 기준 시군구 전체가 규제지역(조정대상지역·투기과열지구·투기지역)입니다."
+    assert texts["P2"] == ("이 지역에 해당하는 대책 가운데 가장 최근 것은 2026년 9월 21일 발표된 주거안정플랜입니다(단계: 계획). "
+                           "2030년까지 공적주택 119만 호를 공급하는 계획을 발표했습니다. 지역을 가리지 않는 조치입니다.")
+    assert texts["P3"].startswith("이 지역에 해당하는 대출·규제 조치 가운데 가장 최근 것은 2025년 10월 15일 발표된 10·15 주택시장 안정화 대책입니다(단계: 시행).")
+    assert [(item["id"], item["fact"], item["direct"]) for item in facts["policies"]] == [("p0921", "P2", True), ("p1015", "P3", True)]
+    assert any("정책 원장(2026년 11월 21일 기준)" in note for note in facts["notes"])
+    # 정책이 바뀌면 사실이 바뀌므로 보관한 문장을 새로 쓴다.
+    moved = {**POLICY, "latest": {**POLICY["latest"], "status": "시행"}}
+    assert rb.region_facts("서울", 3, metrics(), moved)["digest"] != facts["digest"]
+    # 직접 대상이 아닌 조치는 '이 지역에 해당하는'을 붙이지 않고, 그 사실을 문장에 적는다.
+    other = {**NO_POLICY, "rule": {**POLICY["rule"], "direct": False, "applies": "경기의 규제지역을 바꾼 조치로, 이 지역은 직접 대상이 아닙니다."}}
+    text = rb.region_facts("부산", 3, metrics(), other)["facts"][-1]["text"]
+    assert text.startswith("대출·규제 조치 가운데 가장 최근 것은") and text.endswith("이 지역은 직접 대상이 아닙니다.")
+    # 정책 자료를 읽지 못하면 정책 사실 없이 통계만 낸다.
+    plain = rb.region_facts("부산", 3, metrics())
+    assert {item["id"] for item in plain["facts"]} == {f"F{n}" for n in range(1, 11)} and plain["policies"] == [] and len(plain["notes"]) == 3
+
+
+def test_policy_wording_that_the_check_would_reject_is_left_out():
+    """원장의 요약에 원인·전망·권유로 읽히는 낱말이 있으면 그 부분만 뺀다. 이름에 있으면 그 대책을 사실로 쓰지 않는다."""
+    risky = {**NO_POLICY, "latest": {**POLICY["latest"], "summary": "갭투자 수요를 줄일 것으로 보고 대출 한도를 낮췄습니다."}}
+    facts = rb.region_facts("부산", 3, metrics(), risky)
+    text = facts["facts"][-1]["text"]
+    assert "갭투자" not in text and text.endswith("(단계: 계획). 지역을 가리지 않는 조치입니다.")
+    assert rb.check([rb.BriefSentence(**item) for item in rb.rule_sentences(facts)], facts["facts"]) == []
+    named = {**NO_POLICY, "latest": {**POLICY["latest"], "name": "투자 활성화 대책"}}
+    assert [item["id"] for item in rb.region_facts("부산", 3, metrics(), named)["facts"] if item["id"].startswith("P")] == []
+    # 요약이 길면 요약을 빼고 대상 여부는 남긴다 (문장 하나는 200자를 넘을 수 없다).
+    long = {**NO_POLICY, "latest": {**POLICY["latest"], "summary": "가" * 180}}
+    text = rb.region_facts("부산", 3, metrics(), long)["facts"][-1]["text"]
+    assert len(text) <= 190 and "가가" not in text and text.endswith("지역을 가리지 않는 조치입니다.")
+
+
+def test_rule_sentences_end_with_one_policy_sentence():
+    facts = rb.region_facts("서울", 3, metrics())
+    rule = rb.rule_sentences(facts)
+    assert len(rule) == 4 and all(not fact_id.startswith("P") for item in rule[:3] for fact_id in item["facts"])
+    last = rule[-1]
+    assert last["facts"][:2] == ["P1", "P2"] and set(last["facts"]) <= {"P1", "P2", "P3"}
+    assert last["text"].startswith("서울은 2026년 7월 5일 기준 시군구 전체가 규제지역") and "2026년 9월 21일 발표된 주거안정플랜" in last["text"]
+    assert ("10·15 주택시장 안정화 대책" in last["text"]) == ("P3" in last["facts"])        # 길이 한도 안에 들 때만 잇는다
+    assert all(len(item["text"]) <= 200 for item in rule)
+    assert rb.check([rb.BriefSentence(**item) for item in rule], facts["facts"]) == []
+    plain = rb.rule_sentences(rb.region_facts("부산", 3, metrics()))
+    assert len(plain) == 4 and all(not fact_id.startswith("P") for item in plain for fact_id in item["facts"])
+
+
+@pytest.mark.parametrize("text,cited,expected", [
+    ("서울은 2026년 7월 5일 기준 시군구 전체가 규제지역이며, 2025년 10월 15일 발표된 10·15 주택시장 안정화 대책은 서울 전역과 경기 12개 지역의 규제를 강화했습니다.",
+     ["P1", "P3"], None),
+    ("가장 최근 대책은 2026년 9월 21일 발표된 주거안정플랜으로, 2030년까지 공적주택 119만 호를 공급하는 계획입니다.", ["P2"], None),
+    ("서울은 시군구 전체가 규제지역이며, 10·15 주택시장 안정화 대책(2025년 10월 15일)에 이어 2026년 9월 21일 공적주택 119만 호 공급을 담은 주거안정플랜이 발표됐습니다.",
+     ["P1", "P2", "P3"], None),                                                                                                   # 정책을 한 문장으로 이은 것
+    ("서울은 시군구 전체가 규제지역이며, 6.30 대책에 이어 2026년 9월 21일 주거안정플랜이 발표됐습니다.", ["P1", "P2", "P3"], "없는 숫자(6.30)"),   # 대책 이름의 가운뎃점을 바꿔 쓴 것
+    ("서울은 2026년 7월 5일 기준 시군구 전체가 규제지역이며, 2025년 10월 15일 발표된 10·15 주택시장 안정화 대책에 이어 2026년 9월 21일 발표된 주거안정플랜은 "
+     "2030년까지 공적주택 119만 호 공급과 보편형 공공임대 도입 등 주거복지 계획을 발표했습니다.", ["P1", "P2", "P3"], "110자 이내"),                 # 정책 문장이 길다
+    ("서울은 시군구 전체가 규제지역이며, 2025년 10월 15일 발표된 10·15 주택시장 안정화 대책의 대상입니다.", ["P1", "P3"], None),   # 정책 날짜는 기준 시점 검사에 걸지 않는다
+    ("주거안정플랜은 2030년까지 공적주택 135만 호를 공급하는 계획입니다.", ["P2"], "없는 숫자"),                                   # 원장에 없는 숫자
+    ("10·15 주택시장 안정화 대책의 영향으로 서울의 규제가 강화됐습니다.", ["P3"], "영향으로"),                                      # 정책이 무엇을 움직였다는 말
+    ("10·15 주택시장 안정화 대책 때문에 월세가 움직였습니다.", ["P3"], "때문"),
+    ("주거안정플랜으로 공급이 늘어 가격이 내릴 전망입니다.", ["P2"], "내릴"),
+    ("2026년 9월 21일 발표된 주거안정플랜이 있고, 서울의 월세통합가격지수는 104.0입니다.", ["P2", "F1"], "F1의 기준 시점(2026년 12월)"),   # 통계 숫자가 정책 날짜의 값으로 읽힌다
+    ("서을은 시군구 전체가 규제지역이며, 2025년 10월 15일 발표된 10·15 주택시장 안정화 대책의 대상입니다.", ["P1", "P3"], "지역 이름(서울)"),   # 지역 이름의 오타 (실제로는 '강원'을 '강은'으로 썼다)
+    ("시군구 전체가 규제지역이며, 2025년 10월 15일 발표된 10·15 주택시장 안정화 대책의 대상입니다.", ["P1", "P3"], "지역 이름(서울)"),          # 지역 이름이 빠진 것
+])
+def test_check_holds_policy_sentences_to_the_same_rules(text, cited, expected):
+    facts = rb.region_facts("서울", 3, metrics())["facts"]
+    problems = rb.check([S(text, *cited), S("서울의 월세통합가격지수는 2026년 12월 기준 104.0입니다.", "F1")], facts)
+    if expected is None:
+        assert problems == []
+    else:
+        assert len(problems) == 1 and expected in problems[0]
+
+
+def test_stored_sentences_are_checked_again_before_they_are_served(monkeypatch):
+    """검사를 고친 뒤에는 예전 검사를 통과한 문장이 보관돼 있을 수 있다. 꺼낼 때 지금의 검사로 다시 보고, 떨어지면 새로 쓴다."""
+    from app.services import ai_store
+    facts = rb.region_facts("서울", 3, metrics())
+    good = rb.rule_sentences(facts)
+    typo = [*good[:-1], {**good[-1], "text": good[-1]["text"].replace("서울", "서을")}]
+    box = {}
+    monkeypatch.setattr(ai_store, "get", lambda key: box.get(key))
+    monkeypatch.setattr(ai_store, "put", lambda key, scope, payload: box.update({key: payload}))
+    monkeypatch.setattr(llm, "model_name", lambda: "fake-model")
+    key = f"brief:서울:3:{facts['digest']}:fake-model:{rb.BRIEF_VERSION}"
+    box[key] = {"sentences": typo, "source": "llm", "verified": True}
+    calls = fake_llm(monkeypatch, good)
+    result = rb.region_brief("서울", 3)
+    assert len(calls) == 1 and result["source"] == "llm" and "서을" not in result["sentences"][-1]["text"]
+    assert box[key]["sentences"] == good                                        # 보관된 문장도 바뀐다
+    rb._briefs.clear()
+    assert rb.region_brief("서울", 3)["sentences"] == good and len(calls) == 1   # 통과하는 문장은 그대로 쓴다 (모델을 다시 부르지 않는다)
+    assert not rb._still_passes({"sentences": [{"text": 1}]}, facts["facts"])    # 꼴이 맞지 않는 보관 값도 버린다
+
+
+def test_prompt_asks_for_one_policy_sentence_only_when_there_are_policy_facts():
+    seoul = rb._prompt(rb.region_facts("서울", 3, metrics()))[1]["content"]
+    assert "[쓸 내용] 문장 4개" in seoul and "문장 4: 정책 — 규제지역 상태와 최근 대책을 한 문장으로 잇는다 (P1, P2, P3). 110자 이내." in seoul and "문장 5" not in seoul
+    assert "[P3] 이 지역에 해당하는 대출·규제 조치" in seoul
+    busan = rb._prompt(rb.region_facts("부산", 3, metrics()))[1]["content"]
+    assert "[쓸 내용] 문장 3개" in busan and "정책" not in busan
+    assert "효과가 있었다는 말" in rb.SYSTEM and "대책 이름은 사실에 적힌 글자 그대로" in rb.SYSTEM
 
 
 def test_verified_llm_sentences_are_returned_and_reused(monkeypatch):

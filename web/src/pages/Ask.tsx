@@ -109,6 +109,7 @@ export function Ask() {
   const running = useRef<AbortController | null>(null)
   const counter = useRef(0)
   const last = useRef<HTMLLIElement>(null)
+  const field = useRef<HTMLTextAreaElement>(null)
   const busy = turns.some((turn) => turn.status === 'loading')
 
   const send = (text: string) => {
@@ -148,6 +149,14 @@ export function Ask() {
   useEffect(() => {
     last.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
   }, [turns.length])
+
+  // 질문 칸은 한 줄로 시작해 글이 늘면 함께 커진다 (높이의 상한은 CSS 의 max-height).
+  useEffect(() => {
+    const box = field.current
+    if (!box) return
+    box.style.height = 'auto'
+    box.style.height = `${box.scrollHeight}px`
+  }, [input])
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -208,12 +217,19 @@ export function Ask() {
           ))}
         </ol>
 
-        <form className="ask-form" onSubmit={submit}>
-          <label htmlFor="question" className="sr-only">질문</label>
-          <textarea id="question" rows={2} maxLength={MAX_LENGTH} value={input} placeholder="궁금한 정책을 물어보세요 (Enter 보내기 · Shift+Enter 줄바꿈)"
-                    onChange={(event) => setInput(event.target.value)} onKeyDown={onKey} />
-          <button type="submit" className="button send" disabled={busy || input.trim().length < 2}>{busy ? '답하는 중' : '보내기'}</button>
-        </form>
+        {/* 홈의 질문창(.ask-form)과 이름이 겹쳐 그 모양(높이 42px 알약)을 물려받던 것을 따로 떼었다 */}
+        <div className="composer">
+          <form className="composer-box" onSubmit={submit}>
+            <label htmlFor="question" className="sr-only">질문</label>
+            <textarea ref={field} id="question" rows={1} maxLength={MAX_LENGTH} value={input} placeholder="궁금한 정책을 물어보세요" enterKeyHint="send"
+                      onChange={(event) => setInput(event.target.value)} onKeyDown={onKey} />
+            <span className="composer-count" aria-hidden="true">{input.length > MAX_LENGTH - 100 ? `${input.length}/${MAX_LENGTH}` : ''}</span>
+            <button type="submit" className="composer-send" aria-label={busy ? '답하는 중' : '보내기'} title={busy ? '답하는 중' : '보내기'} disabled={busy || input.trim().length < 2}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
+            </button>
+          </form>
+          <p className="composer-hint">Enter 보내기 · Shift+Enter 줄바꿈</p>
+        </div>
         <p className="ask-note">
           질문은 답을 만들기 위해 Google Gemini로 보내집니다. 주민등록번호·계좌번호 같은 개인정보는 입력하지 마세요. 질문은 데이터베이스에 저장하지 않으며, 이 화면의 대화는 새로 고치면 사라집니다.
           {turns.length > 0 && !busy && <> <button type="button" className="text-button" onClick={() => setTurns([])}>대화 지우기</button></>}

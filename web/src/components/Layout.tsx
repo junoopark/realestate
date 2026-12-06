@@ -27,7 +27,7 @@ const MENU: Item[] = [
       {
         title: '지역 분석 · 예측',
         children: [
-          { to: '/region', label: '지역별 동향', hint: '한 지역의 지표 요약과 주거비 계산', end: true },
+          { to: '/region', label: '지역별 동향', hint: '한 지역의 지표 요약과 흐름', end: true },
           { to: '/region/compare', label: '지역 비교', hint: '17개 시도를 같은 기준으로' },
           { to: '/region/report', label: '지역 검토 보고서', hint: '시장 · 정책 · 주의할 점' },
           { to: '/signals', label: '시장 특이점', hint: '평소와 다른 움직임 찾기' },
@@ -45,7 +45,6 @@ const MENU: Item[] = [
           { to: '/policy/news', label: '주요 정책 정리', hint: '공식 발표의 핵심 문장' },
           { to: '/policy/news?tab=monitor', label: '새 발표 모니터링', hint: '6시간마다 수집' },
           { to: '/policy/history', label: '정책 히스토리', hint: '최근 10년 전환점' },
-          { to: '/policy/news?tab=sources', label: '수집 출처 · 방법' },
         ],
       },
       {
@@ -232,7 +231,6 @@ export function SubNav({ of }: { of: 'data' | 'policy' | 'about' }) {
   return (
     <nav className="subnav no-print" aria-label={`${item.label} 하위 메뉴`}>
       <div className="wrap">
-        <span className="subnav-label">{item.label}</span>
         {groups.map((group) => (all || group === here
           ? (
             <span key={group.title} className="subnav-group">

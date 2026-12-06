@@ -1,8 +1,8 @@
-// 부동산 정책 › 주요 정책 정리 · 새 발표 모니터링 · 수집 출처 · 방법 (주소의 ?tab= 으로 나눈다).
-// 공식 발표를 6시간마다 수집해 자동으로 추린 요약, 수집 후보, 수집 출처를 보여 준다.
+// 부동산 정책 › 주요 정책 정리 · 새 발표 모니터링 (주소의 ?tab= 으로 나눈다).
+// 공식 발표를 6시간마다 수집해 자동으로 추린 요약과 수집 후보를 보여 준다. 수집 출처와 고르는 기준은 About › 어떤 자료를 쓰나에 있다.
 // 기존 KHMI 의 '부동산 정책' 화면(frontend/js/policies.js)을 옮겼다. 자동 요약은 원문 문장을 발췌한 것이며 AI 를 쓰지 않는다.
 import { useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { SubNav } from '../components/Layout'
 import { Empty, ErrorBox, Loading } from '../components/States'
 import { fetchMonitor, fetchPolicies, type Monitor, type Policies, type PolicyBrief, type PolicySource } from '../lib/api'
@@ -14,7 +14,6 @@ import { useApi } from '../lib/useApi'
 const TABS = [
   ['briefs', '주요 정책 정리', '국토교통부·금융위원회·행정안전부의 공식 발표를 6시간마다 수집해 주택 관련 발표를 고르고, 원문의 핵심 문장을 발췌합니다.'],
   ['monitor', '새 발표 모니터링', '기관의 발표 목록에서 주택·임대차·대출 낱말이 걸린 새 발표를 6시간마다 모읍니다. 내용을 검토하기 전의 후보 목록입니다.'],
-  ['sources', '수집 출처 · 방법', '어느 기관의 어떤 목록을 어떻게 읽고, 무엇을 기준으로 고르는지 정리했습니다.'],
 ] as const
 const SOURCE_KIND: Record<string, string> = { official_html: '공식 발표 본문', official_pdf: '공식 첨부 PDF', rss_excerpt: '기관 RSS에 제공된 설명문' }
 const STATUS: Record<string, string> = {
@@ -84,7 +83,7 @@ function Briefs({ data }: { data: Policies }) {
         <div className="tile"><div className="tile-label">가장 최근 발표일</div><div className="tile-value">{policies[0]?.published_at ?? '없음'}</div><div className="tile-sub">발표일 최신순으로 보여 드립니다</div></div>
         <div className="tile"><div className="tile-label">자동 수집 확인</div><div className="tile-value">{data.last_checked_at ? kstText(data.last_checked_at).slice(5) : '대기'}</div><div className="tile-sub">6시간마다 · 한국 시간</div></div>
       </div>
-      <p className="note" style={{ marginTop: 10 }}>{data.coverage_note}</p>
+      <p className="note" style={{ marginTop: 10 }}>{data.coverage_note} <Link to="/about#policy-sources">수집 출처와 고르는 기준 »</Link></p>
       {!!data.automation?.failed && <p className="banner" style={{ marginTop: 10 }}>이번 수집에서 원문을 읽지 못한 후보 {data.automation.failed}건은 다음 수집에서 다시 확인합니다.</p>}
       <div className="filters">
         <label className="field"><span>검색</span><input type="search" value={query} placeholder="예: 대출, 공급, 전세, PF" onChange={(event) => setQuery(event.target.value)} /></label>
@@ -121,7 +120,7 @@ function MonitorList({ data }: { data: Monitor }) {
   const shown = data.items.filter((item) => matches(`${item.title} ${item.agency} ${item.summary ?? ''} ${(item.matched_keywords ?? []).join(' ')}`, query))
   return (
     <>
-      <p className="note">{data.coverage_note}</p>
+      <p className="note">{data.coverage_note} <Link to="/about#policy-sources">수집 출처와 고르는 기준 »</Link></p>
       <div className="section"><SourceStatus sources={data.sources} /></div>
       <div className="filters">
         <label className="field"><span>검색</span><input type="search" value={query} placeholder="제목·기관·키워드" onChange={(event) => setQuery(event.target.value)} /></label>
@@ -145,40 +144,14 @@ function MonitorList({ data }: { data: Monitor }) {
   )
 }
 
-function Sources({ data }: { data: Policies }) {
-  return (
-    <div className="stack">
-      <section className="card prose">
-        <h2>어떻게 모으고 고르나</h2>
-        <ul>
-          <li>GitHub Actions가 6시간마다 서버의 수집 주소를 부릅니다. 서버가 기관의 RSS와 보도자료 목록을 읽어 주택·임대차·대출 관련 발표를 고릅니다.</li>
-          <li>고른 발표는 본문이나 첨부 PDF를 읽어 핵심 문장을 그대로 발췌합니다. 이 단계에는 AI를 쓰지 않으므로, 요약 문장은 모두 원문에 있는 문장입니다.</li>
-          <li>사람이 원문을 읽고 정리한 자료는 ‘검토 자료’로, 자동으로 발췌한 자료는 ‘자동 요약’으로 구분해 표시합니다.</li>
-          <li>한 번에 읽는 원문 수에 한도가 있어, 밀린 발표는 다음 수집에서 이어서 처리합니다. 원문을 읽지 못하면 이전에 수집한 요약을 그대로 두고 그 사실을 표시합니다.</li>
-        </ul>
-        <p className="note">{data.reviewed_coverage_note}</p>
-      </section>
-      <div className="grid-auto">
-        {data.sources.map((source) => (
-          <section key={source.id} className="card prose">
-            <h2>{source.organization}</h2>
-            <p>{source.name} · {source.collection_method}</p>
-            {source.monitor_topics && <p className="note">살피는 주제: {source.monitor_topics}</p>}
-            {source.note && <p className="note">{source.note}</p>}
-            <p><a href={source.url} target="_blank" rel="noreferrer">발표 목록 ↗</a></p>
-          </section>
-        ))}
-      </div>
-    </div>
-  )
-}
-
 export function PolicyNews() {
   const [params] = useSearchParams()
   const [tab, title, lead] = TABS.find(([id]) => id === params.get('tab')) ?? TABS[0]
   const policies = useApi('policies', () => fetchPolicies())
   const monitor = useApi('monitor', () => fetchMonitor())
   const current = tab === 'monitor' ? monitor : policies
+  // 예전의 '수집 출처 · 방법' 탭은 About › 어떤 자료를 쓰나로 옮겼다. 저장해 둔 주소로 와도 그리로 보낸다.
+  if (params.get('tab') === 'sources') return <Navigate to="/about#policy-sources" replace />
   return (
     <>
       <div className="page-head">
@@ -195,7 +168,6 @@ export function PolicyNews() {
         {current.status === 'error' && <div className="card"><ErrorBox message={current.message ?? ''} onRetry={current.reload} /></div>}
         {tab === 'briefs' && policies.data && <Briefs data={policies.data} />}
         {tab === 'monitor' && monitor.data && <MonitorList data={monitor.data} />}
-        {tab === 'sources' && policies.data && <Sources data={policies.data} />}
       </div>
     </>
   )

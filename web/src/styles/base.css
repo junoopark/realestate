@@ -84,7 +84,6 @@ img, svg { max-width: 100%; }
 .subnav { border-bottom: 1px solid var(--line); background: var(--page); }
 .subnav .wrap { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
 .subnav .wrap::-webkit-scrollbar { display: none; }
-.subnav-label { font-size: 12px; color: var(--muted); padding: 12px 8px 12px 0; white-space: nowrap; }
 .subnav a { padding: 11px 12px; font-size: 14px; color: var(--ink-3); text-decoration: none; white-space: nowrap; border-bottom: 2px solid transparent; }
 .subnav a:hover { color: var(--ink); }
 .subnav a[aria-current='page'] { color: var(--title); font-weight: 700; border-bottom-color: var(--title); }
@@ -183,9 +182,9 @@ textarea { padding: 9px 12px; line-height: 1.5; resize: vertical; }
 .evidence { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; font-size: 13px; }
 .evidence summary { font-weight: 700; color: var(--title); }
 .evidence ol { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.evidence li { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 8px; padding: 5px 8px; border-radius: 6px; color: var(--ink-2); }
-.evidence li b { color: var(--link); font-size: 12px; }
-.evidence li.is-cited { background: var(--selected); }
+.evidence ol li { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 8px; padding: 5px 8px; border-radius: 6px; color: var(--ink-2); }
+.evidence ol li b { color: var(--link); font-size: 12px; }
+.evidence ol li.is-cited { background: var(--selected); }
 .evidence h3 { font-size: 12px; color: var(--ink-3); margin-top: 14px; }
 .source-list { margin: 6px 0 0; padding-left: 18px; font-size: 12px; color: var(--ink-3); }
 .stamp { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 12px; color: var(--muted); margin-top: 10px; }
