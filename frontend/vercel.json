@@ -14,7 +14,7 @@
     { "source": "/demo.html", "destination": "/classic/demo.html", "permanent": false }
   ],
   "rewrites": [
-    { "source": "/api/:path*", "destination": "https://realestate-roh-api.onrender.com/:path*" },
+    { "source": "/api/:path*", "destination": "https://realestate-roh-api-us.onrender.com/:path*" },
     { "source": "/(.*)", "destination": "/index.html" }
   ],
   "headers": [
