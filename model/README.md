@@ -4,8 +4,22 @@
 연구 저장소처럼 원자료를 따로 모으지 않고, 서비스가 매일 갱신하는 **지표 패널**(`/indicators/bundle?set=all`)을 입력으로 쓴다.
 전체 설계와 단계는 [docs/연구모형-이식-설계.md](../docs/연구모형-이식-설계.md).
 
-**지금 단계: 1단계(입력표)** — 패널로 연구와 같은 모형 입력표(17개 시도 × 결정월, 타깃 8열 + 설명변수 47열)를 만든다.
-학습·예측(2단계), 결과 저장·API(3단계), 화면(4단계)은 아직 없다.
+**지금 단계: 2단계(학습·예측)까지** — 패널로 연구와 같은 모형 입력표(17개 시도 × 결정월, 타깃 8열 + 설명변수 47열)를 만들고,
+연구와 같은 방법으로 백테스트와 최신 결정월의 3·6개월 예측을 내 결과 파일(JSON·CSV)로 쓴다.
+결과 저장·API(3단계), Actions 정기 실행(4단계), 화면(5단계)은 아직 없다.
+
+## 실행
+
+```
+pip install -r model/requirements.txt
+python -m model.run                               # 운영 API 의 번들 → model-output/
+python -m model.run --bundle 번들.json.gz --out 폴더 --decision-month 2026-09
+python -m model.run --values 모형입력표.csv        # 입력표를 직접 넣기(연구 입력표로 재현 확인)
+```
+
+Windows 는 `PYTHONUTF8=1` 을 붙인다. 12코어 PC 에서 7분 안팎(3·6개월 백테스트 각 60여 결정월 × 매달 재학습).
+출력: `forecast.json`(형식 `khmi-research-forecast/1`), `backtest_h3.csv`·`backtest_h6.csv`(지역 × 평가 결정월의 개별·앙상블 예측과 정답),
+`inputs.csv`(이번에 쓴 입력표). 입력표 지문(`source.input_sha256`)이 같으면 결과도 같다.
 
 ## 파일
 
@@ -15,6 +29,9 @@
 | `panel.py` | 번들(API 주소·저장한 .json/.json.gz)을 읽어 계열을 '기간 × 지역' 표로 꺼낸다 |
 | `transforms.py` | 변환 규칙(연구 `variable_card.candidates`, `model_sheet._stepfill_monthly` 중 10차에 쓰인 것) |
 | `inputs.py` | 입력표 만들기. `python -m model.inputs [번들] --out 입력표.csv` |
+| `rolling.py` | 학습: 결정월마다 정답이 확정된 직전 4년으로 AR·RF·ET·XGB 를 다시 맞추고 E1·E2 를 낸다(연구 `rolling_models.py`) |
+| `predict.py` | 백테스트 요약, 공개 규칙, 80% 범위, 경보, 최근값 채우기 → 결과 JSON(연구 `predict_latest.py`) |
+| `run.py` | 실행 진입점: 번들 → 입력표 → 예측 → 결과 파일 |
 | `data/supplement.csv` | 패널에 없는 기간·변수(아래). `tools/build_supplement.py` 가 만든다. **손으로 고치지 않는다** |
 | `data/v078_ltv_dsti.csv` | LTV·DSTI 규제 변경 달(V078). **사람이 관리한다**(아래) |
 | `tools/build_supplement.py` | DFMBA 체크아웃에서 `supplement.csv` 를 다시 만든다. 운영에는 필요 없다 |
@@ -48,6 +65,14 @@
 
 패널이 연구 자료보다 새로워 연구 쪽이 비어 있던 칸(2026-04 결정월 이후)은 서비스 쪽에 값이 있다.
 
+## 연구 결과와 맞춰 본 결과(학습·예측)
+
+- 연구 입력표를 넣으면 DFMBA `predict_latest.py`(`bb127e3`) 결과와 같다: 백테스트 2,193행 모든 열(XGB 만 2e-7 이하), 공개·변화율·범위·확률·경보 모두.
+- 서비스 패널(번들 2026-12-06)로 결정월 2026-09 를 돌리면 지역별 변화율이 연구와 평균 0.02%p(3개월)·0.04%p(6개월), 최대 0.09%p 다르다(자료 개정분).
+  공개 지역은 같고 6개월 급등 경보만 대전 하나가 다르다(확률 0.525 vs 0.467).
+- 2026-07부터 광주·전남이 KOSIS 일부 표에서 통합 지역으로만 나와 6개 변수(V021~V023, V035, V036, V038)의 두 지역 값이 비어 있다.
+  최근값 채우기(3개월)를 넘으면 학습창 중앙값으로 채운다. 처리 방법은 설계 문서 13절에서 정한다.
+
 ## 관리할 것
 
 - **V078**: 금융위 등 규제 발표를 보고 바뀐 달을 한 줄 추가하고, 확인한 달까지 `checked_through` 를 올린다(바뀐 게 없어도 날짜는 올린다).
@@ -68,4 +93,10 @@ pip install -r model/requirements.txt pytest
 python -m pytest tests/model -q
 ```
 
+- `test_inputs.py`: 입력표 대조(위 표).
+- `test_rolling.py`: 연구 입력표를 그대로 넣었을 때 결정월 2023-06·2025-12 의 개별 모형(AR·RF·ET·XGB) 예측과 확률이
+  연구 결과(`모형결과_10차/predictions_h3·h6.csv`, 학습창 4년)와 1e-6 안에서 같은지, 공개 규칙·범위·최근값 채우기가 맞는지.
+  scikit-learn·xgboost 가 없으면 건너뛴다. 버전이 `requirements.txt` 와 다르면 트리 예측이 달라질 수 있다.
+
 고정 자료(`tests/model/fixtures/`)는 `python tests/model/make_fixtures.py <번들> <DFMBA 경로>` 로 다시 만든다. 바꾸면 테스트의 `REVISED` 표도 다시 확인한다.
+연구 입력표는 파일 글자를 그대로 압축해 둔다 — CSV 를 읽고 다시 쓰면 마지막 자리가 바뀔 수 있고, 그것만으로 트리 분할이 달라진다.

@@ -36,7 +36,7 @@ NEWER_FROM = "2026-04"                 # 이 결정월부터는 패널에 연구
 @pytest.fixture(scope="module")
 def tables():
     service = inputs.build_inputs(panel.load_bundle(FIXTURES / "bundle.json.gz"))
-    research = pd.read_csv(FIXTURES / "research_inputs.csv.gz", encoding="utf-8")
+    research = pd.read_csv(FIXTURES / "research_inputs.csv.gz", encoding="utf-8-sig")
     return service, research
 
 

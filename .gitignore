@@ -14,6 +14,8 @@ __pycache__/
 .DS_Store
 Thumbs.db
 tmp/
+# 연구 모형 실행 결과 (python -m model.run 의 기본 출력 폴더)
+model-output/
 .pytest_cache/
 pytest-cache-files-*/
 
