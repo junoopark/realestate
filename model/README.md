@@ -4,9 +4,10 @@
 연구 저장소처럼 원자료를 따로 모으지 않고, 서비스가 매일 갱신하는 **지표 패널**(`/indicators/bundle?set=all`)을 입력으로 쓴다.
 전체 설계와 단계는 [docs/연구모형-이식-설계.md](../docs/연구모형-이식-설계.md).
 
-**지금 단계: 2단계(학습·예측)까지** — 패널로 연구와 같은 모형 입력표(17개 시도 × 결정월, 타깃 8열 + 설명변수 47열)를 만들고,
+**지금 단계: 4단계(정기 실행)까지** — 패널로 연구와 같은 모형 입력표(17개 시도 × 결정월, 타깃 8열 + 설명변수 47열)를 만들고,
 연구와 같은 방법으로 백테스트와 최신 결정월의 3·6개월 예측을 내 결과 파일(JSON·CSV)로 쓴다.
-결과 저장·API(3단계), Actions 정기 실행(4단계), 화면(5단계)은 아직 없다.
+GitHub Actions(`model-forecast.yml`)가 매일 돌려 입력표가 바뀐 날만 학습하고, 결과를 서비스 API(`/ai/forecast/research*`)에 올린다.
+화면(5단계)은 아직 없다.
 
 ## 실행
 
@@ -21,6 +22,21 @@ Windows 는 `PYTHONUTF8=1` 을 붙인다. 12코어 PC 에서 7분 안팎(3·6개
 출력: `forecast.json`(형식 `khmi-research-forecast/1`), `backtest_h3.csv`·`backtest_h6.csv`(지역 × 평가 결정월의 개별·앙상블 예측과 정답),
 `inputs.csv`(이번에 쓴 입력표). 입력표 지문(`source.input_sha256`)이 같으면 결과도 같다.
 
+### 운영 (GitHub Actions `model-forecast.yml`, 매일 10:30 KST)
+
+```
+python -m model.run --bundle https://API/indicators/bundle?set=all --api https://API     # 토큰: 환경변수 POLICY_ADMIN_TOKEN
+python -m model.upload model-output --api https://API                                   # 결과 폴더만 다시 올리기
+```
+
+- `--api` 를 주면 입력표를 만든 뒤 `GET /ai/forecast/research/meta` 의 지문과 비교해 **같으면 학습하지 않고 끝낸다**(`skipped.json`, 몇 초).
+  다르면 학습·예측하고 `POST /ai/forecast/research/runs` 로 올린다. `--force` 는 지문이 같아도 다시 학습한다.
+- 서버는 점검용(`--quick`) 결과, 17개 시도·기간이 맞지 않는 결과, 결정월에 몰랐던 정답이 섞인 백테스트를 거절하고(422),
+  화면보다 이른 결정월은 409 로 막는다. 되돌릴 때만 `python -m model.upload 폴더 --api … --force`.
+- 비밀값은 지표 수집과 같은 `POLICY_API_BASE_URL`·`POLICY_ADMIN_TOKEN` 뿐이다. DB 에 직접 쓰지 않는다.
+- 수동 실행(Actions → Research model forecast → Run workflow): `force`(지문이 같아도 다시 학습), `quick`(나무 100개, 올리지 않고 artifact 만).
+  결과 폴더는 매번 artifact(`model-output`, 30일)로 남는다.
+
 ## 파일
 
 | 파일 | 하는 일 |
@@ -31,7 +47,8 @@ Windows 는 `PYTHONUTF8=1` 을 붙인다. 12코어 PC 에서 7분 안팎(3·6개
 | `inputs.py` | 입력표 만들기. `python -m model.inputs [번들] --out 입력표.csv` |
 | `rolling.py` | 학습: 결정월마다 정답이 확정된 직전 4년으로 AR·RF·ET·XGB 를 다시 맞추고 E1·E2 를 낸다(연구 `rolling_models.py`) |
 | `predict.py` | 백테스트 요약, 공개 규칙, 80% 범위, 경보, 최근값 채우기 → 결과 JSON(연구 `predict_latest.py`) |
-| `run.py` | 실행 진입점: 번들 → 입력표 → 예측 → 결과 파일 |
+| `run.py` | 실행 진입점: 번들 → 입력표 → (`--api`: 지문이 같으면 건너뜀) → 예측 → 결과 파일 → (`--api`: 올리기) |
+| `upload.py` | 결과 폴더를 `POST /ai/forecast/research/runs` 로 올린다(5xx·연결 오류는 다시 시도, 4xx 는 바로 실패) |
 | `data/supplement.csv` | 패널에 없는 기간·변수(아래). `tools/build_supplement.py` 가 만든다. **손으로 고치지 않는다** |
 | `data/v078_ltv_dsti.csv` | LTV·DSTI 규제 변경 달(V078). **사람이 관리한다**(아래) |
 | `tools/build_supplement.py` | DFMBA 체크아웃에서 `supplement.csv` 를 다시 만든다. 운영에는 필요 없다 |
@@ -101,6 +118,7 @@ python -m pytest tests/model -q
 - `test_rolling.py`: 연구 입력표를 그대로 넣었을 때 결정월 2023-06·2025-12 의 개별 모형(AR·RF·ET·XGB) 예측과 확률이
   연구 결과(`모형결과_10차/predictions_h3·h6.csv`, 학습창 4년)와 1e-6 안에서 같은지, 공개 규칙·범위·최근값 채우기가 맞는지.
   scikit-learn·xgboost 가 없으면 건너뛴다. 버전이 `requirements.txt` 와 다르면 트리 예측이 달라질 수 있다.
+- `test_upload.py`: 올릴 줄 만들기(저장 열만, NaN → null), 다시 시도 규칙, `--api` 의 건너뛰기. 네트워크는 쓰지 않는다.
 
 고정 자료(`tests/model/fixtures/`)는 `python tests/model/make_fixtures.py <번들> <DFMBA 경로>` 로 다시 만든다. 바꾸면 테스트의 `REVISED` 표도 다시 확인한다.
 연구 입력표는 파일 글자를 그대로 압축해 둔다 — CSV 를 읽고 다시 쓰면 마지막 자리가 바뀔 수 있고, 그것만으로 트리 분할이 달라진다.
