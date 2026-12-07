@@ -18,7 +18,7 @@ from playwright.sync_api import expect, sync_playwright
 
 BASE = (sys.argv[1] if len(sys.argv) > 1 else os.getenv("KHMI_UI_BASE", "http://127.0.0.1:5173")).rstrip("/")
 OUT = Path(__file__).resolve().parents[1] / "tmp" / "ui"
-ROUTES = ["/", "/region", "/region/compare", "/region/report", "/forecast", "/signals", "/policy", "/policy/news", "/policy/history", "/policy/zones",
+ROUTES = ["/", "/region", "/region/compare", "/region/report", "/forecast", "/forecast?model=research", "/signals", "/policy", "/policy/news", "/policy/history", "/policy/zones",
           "/dashboard", "/dashboard/rental", "/ask", "/about", "/about/notes", "/learn", "/usage"]
 SLOW = 40_000   # 지표 묶음을 처음 받을 때는 오래 걸릴 수 있다
 
@@ -135,6 +135,14 @@ def region_flow(page):
     model = page.locator("section[aria-labelledby='model-title'], [aria-labelledby='model-title']").first
     expect(model.locator(".steps > li")).to_have_count(6)                                 # 예측 모델을 만든 여섯 단계
     expect(model.locator(".walk")).to_be_visible()                                        # 이번 예측을 숫자로 따라가 본 것
+    page.goto(BASE + "/forecast?model=research")                                          # 연구 모형(3·6개월): 올라온 결과가 있으면 표, 없으면 '아직 없음'
+    table = page.locator("section[aria-labelledby='research-all-title'] tbody tr")
+    expect(table.first.or_(page.get_by_text("연구 모형의 첫 결과가 아직 올라오지 않았습니다"))).to_be_visible(timeout=SLOW)
+    if table.count():
+        expect(table).to_have_count(17)
+        page.get_by_role("button", name="6개월 뒤").click()
+        expect(page.get_by_role("heading", name="지역별 6개월 예측 변화")).to_be_visible()
+        assert "h=6" in page.url
 
 
 def other_screens(page):

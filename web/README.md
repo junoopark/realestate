@@ -14,7 +14,7 @@ React 19, react-router 7, Vite, TypeScript로 만들었고 빌드 결과는 정�
 | `/region` | 지역별 동향: AI 문장, 월세 예측, 지표 표, 2016년 이후 흐름과 정책 시점, 다른 시도와 비교 | `/ai/region/facts`·`brief`, `/ai/forecast`, 지표 묶음 |
 | `/region/compare` | 지역 비교: 17개 시도를 관점(월세 수익 · 거주 결정 · 공급·수요)별 표로 | `/ai/regions/table` |
 | `/region/report` | 지역 검토 보고서: 지역 상황, 정책 현황, 주의할 점. 인쇄·복사 | `/ai/region/report` |
-| `/forecast` | 예측 지표: 아파트 월세 3개월, 80% 범위, 경보, 검증 결과, 모델을 만든 순서 | `/ai/forecast` |
+| `/forecast` | 예측 지표: 서비스 모형(아파트 월세 3개월, 80% 범위, 경보, 검증 결과, 모델을 만든 순서)과 연구 모형(`?model=research`, 3·6개월 전망, 지난 예측과 실제, 백테스트 성적) | `/ai/forecast`, `/ai/forecast/research`·`backtest` |
 | `/signals` | 시장 특이점: 지표 × 지역 열지도와 목록, AI 요약 | `/ai/signals`·`/ai/signals/brief` |
 | `/policy` | 정책 기조와 대책: 기조 지수, 분야별 흐름, 대책별 AI 브리핑과 점검 지표 | `/policies/ledger`, `/ai/policy/brief` |
 | `/policy/news` | 주요 정책 정리(자동 요약). `?tab=monitor` 새 발표 모니터링 (예전 `?tab=sources` 는 `/about#policy-sources` 로 넘긴다) | `/policies`, `/policies/monitor` |

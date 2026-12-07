@@ -226,6 +226,123 @@ export type Forecast = {
 }
 export const fetchForecast = () => cachedJson<Forecast>('/ai/forecast', {}, 10 * 60_000, 60_000)
 
+// ── /ai/forecast/research (연구 모형 3·6개월 전망) ─────────────────────────
+// GitHub Actions 가 연구 모형(model/)으로 계산해 올린 결과를 서버가 그대로 내준다. 화면은 계산하지 않는다.
+// 서버가 '올린 그대로'(없던 칸은 빼고) 돌려주므로 선택 항목은 ? 로 둔다.
+
+export type ResearchAlert = 'up' | 'mid' | 'down'
+export type ResearchHorizon = {
+  h: number
+  target_period: string
+  /** false 면 변화율 · 범위 · 확률 · 경보가 null 이고 reason 에 이유가 있다. */
+  published: boolean
+  reason?: string | null
+  change_pct?: number | null
+  lo_pct?: number | null
+  hi_pct?: number | null
+  point?: number | null
+  lo?: number | null
+  hi?: number | null
+  p_up?: number | null
+  p_down?: number | null
+  alert?: ResearchAlert | null
+  backtest: {
+    n: number
+    mae?: number | null
+    baseline_mae?: number | null
+    ar_mae?: number | null
+    skill?: number | null
+    skill_vs_ar?: number | null
+    coverage80?: number | null
+    coverage_n?: number
+  }
+  /** 참고: 개별 모형의 변화율(%). 공개 지역만. */
+  models?: { e1?: number | null; trend?: number | null; ar?: number | null; rf?: number | null; et?: number | null; xgb?: number | null } | null
+}
+export type ResearchRegion = { region: string; now?: number | null; horizons: ResearchHorizon[] }
+export type ResearchSummary = {
+  target_period: string
+  published: number
+  withheld: string[]
+  up: string[]
+  down: string[]
+  backtest: {
+    from?: string | null
+    to?: string | null
+    n: number
+    /** 모형별 오차(%p): baseline · ar · trend · e1 · e2 */
+    mae: Record<string, number | null>
+    skill?: number | null
+    skill_vs_ar?: number | null
+    events: Record<string, Record<string, number | null>>
+  }
+  alert_record: Record<string, { flagged: number; happened: number; right: number }>
+  train: { rows: number; from?: string | null; to?: string | null; fallback?: Record<string, boolean> }
+}
+export type ResearchForecast = {
+  schema: string
+  model_version: string
+  generated_at: string
+  source: {
+    input: string
+    bundle_generated?: string | null
+    commit?: string | null
+    input_sha256: string
+    quick: boolean
+    /** 광주·전남 통합(2026-07) 뒤 통합값을 광주 비중으로 나눈 변수. */
+    gj_split?: Record<string, { share_gwangju: number; months: string[] }> | null
+  }
+  target: string
+  label: string
+  decision_month: string
+  base_period: string
+  horizons: number[]
+  model: {
+    name: string
+    spec: string
+    window_years: number
+    n_features: number
+    features: string[]
+    policy_features: boolean
+    baseline: string
+    event_threshold_pct: Record<string, number>
+    research: string
+  }
+  rules: { publish: string; band: string; alert: string }
+  carried_features: { feature: string; months: number }[]
+  missing_features?: string[]
+  regions: ResearchRegion[]
+  /** 예측 기간('3' · '6')별 요약 */
+  summary: Record<string, ResearchSummary>
+  notes: string[]
+}
+export type ResearchBacktestRow = {
+  /** 결정월 */
+  t: string
+  region: string
+  h: number
+  /** 실제 h개월 변화율(%) */
+  y: number
+  e2: number | null
+  ar: number | null
+  trend: number | null
+  p_up: number | null
+  p_down: number | null
+  y_up: 0 | 1
+  y_down: 0 | 1
+}
+export type ResearchBacktest = { decision_month: string; model_version: string; rows: ResearchBacktestRow[] }
+
+/** 아직 올라온 실행이 없으면 서버가 503 과 이 문장을 준다. 화면은 장애가 아니라 '아직 없음'으로 보여 준다. */
+const NO_RESEARCH = '연구 모형 결과가 아직 없습니다.'
+const noRunYet = (error: unknown): never => {
+  if (error instanceof ApiError && error.status === 503 && error.message === NO_RESEARCH) throw new ApiError('notfound', NO_RESEARCH, 503)
+  throw error
+}
+export const fetchResearchForecast = () => cachedJson<ResearchForecast>('/ai/forecast/research', {}, 10 * 60_000, 60_000).catch(noRunYet)
+export const fetchResearchBacktest = (region: string, h: number) =>
+  cachedJson<ResearchBacktest>('/ai/forecast/research/backtest', { region, h }, 10 * 60_000, 60_000).catch(noRunYet)
+
 // ── /ai/regions/table · /ai/signals · /ai/region/report (지역 비교 · 시장 특이점 · 지역 검토 보고서) ──
 
 export type TableColumn = {
