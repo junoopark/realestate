@@ -16,7 +16,7 @@ const KIND_CHIP: Record<string, string> = { tight: 'chip-tight', ease: 'chip-eas
 function toMarkdown(report: Report): string {
   const lines = [`# ${report.region} 지역 검토 보고서`, '', `기준: ${periodLabel(report.period, true)} · 작성: ${kstText(report.generated_at)} (KST) · KHMI (https://www.khmi.kr)`, '', '## 요약', '']
   report.summary.sentences.forEach((sentence) => lines.push(`- ${sentence.text}`))
-  lines.push('', `> ${report.summary.source === 'llm' ? 'AI가 쓴 문장이며, 숫자를 사실 목록과 대조했습니다.' : '사실 목록을 그대로 옮긴 문장입니다.'}`, '', '## 1. 지역 상황')
+  lines.push(...(report.summary.source === 'llm' ? ['', '> AI가 쓴 요약입니다.'] : []), '', '## 1. 지역 상황')
   report.groups.forEach((group) => {
     lines.push('', `### ${group.title}`, '', '| 지표 | 기준 월 | 현재 | 1년 전 대비 | 순위 | 비고 |', '|---|---|---:|---:|---:|---|')
     group.rows.forEach((row) => lines.push(`| ${row.label} | ${row.period ?? ''} | ${row.now} | ${row.change} | ${row.rank && row.of ? `${row.rank}/${row.of}` : '–'} | ${row.flag ? `평소 범위 밖: ${row.flag}` : ''} |`))

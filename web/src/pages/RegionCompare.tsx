@@ -102,7 +102,7 @@ export function RegionCompare() {
       const entries = data.regions.map((item) => [item.region, horizonOf(item, h)] as const)
       extras.push({
         key: `forecast${h}`, label: `월세 ${h}개월 예측`, period: target,
-        note: `연구 모형이 계산한 ${target ? periodLabel(target, true) : `${h}개월 뒤`}까지의 월세지수 변화(▲▼ 급등·급락 경보). 지난 성적이 직전 값 유지보다 나쁜 지역은 '미공개'로 둡니다.`,
+        note: `${target ? periodLabel(target, true) : `${h}개월 뒤`}까지의 월세지수 예측 변화(▲▼ 급등·급락 경보). 정확도가 충분하지 않은 지역은 '미공개'입니다.`,
         values: Object.fromEntries(entries.map(([region, entry]) => [region, entry?.published ? (entry.change_pct ?? null) : null])),
         display: Object.fromEntries(entries.map(([region, entry]) => [region, entry?.published ? `${signed(entry.change_pct)}${alertMark(entry.alert)}` : '미공개'])),
       })
@@ -141,7 +141,7 @@ export function RegionCompare() {
               <Table key={view.id} table={table.data} extras={extras} columns={view.columns} picked={picked} toggle={toggle} />
               <p className="stamp">
                 <span>기준 <b>{table.data.period ? periodLabel(table.data.period, true) : ''}</b> (지표마다 다름 · 머리글에 마우스를 올리면 기준 월)</span>
-                <span>자료 한국부동산원 · 통계청 · 국토교통부 · 서버 계산</span>
+                <span>자료 한국부동산원 · 통계청 · 국토교통부</span>
               </p>
             </div>
             {picked.length > 0 && (
