@@ -150,7 +150,7 @@ def _indicator_source(region: str) -> dict | None:
     period = facts["period"].split("-")
     return {"kind": "indicator", "title": f"{region} 주요 지표 ({period[0]}년 {int(period[1])}월 기준)", "agency": "한국부동산원",
             "published_at": None, "source_url": facts["sources"][0]["url"] if facts["sources"] else None,
-            "source_name": "한국부동산원 R-ONE · 서버 계산", "text": "\n".join(item["text"] for item in facts["facts"]),
+            "source_name": "한국부동산원 R-ONE", "text": "\n".join(item["text"] for item in facts["facts"]),
             "score": None, "link": f"/region?region={region}", "sentences": region_brief.rule_sentences(facts)}
 
 
@@ -197,7 +197,7 @@ def _forecast_source(region: str) -> dict | None:
         sentences += [f"{entry['h']}개월 예측은 정확도가 충분하지 않아 공개하지 않습니다." for entry in item.get("horizons", []) if not entry.get("published")]
     else:
         sentences = [f"{region}의 월세 예측은 정확도가 충분하지 않아 공개하지 않습니다."]
-    return {"kind": "forecast", "title": f"{region} 아파트 월세 3·6개월 예측", "agency": "KHMI 예측", "published_at": None, "source_url": None,
+    return {"kind": "forecast", "title": f"{region} 아파트 월세 3·6개월 예측", "agency": "KHMI", "published_at": None, "source_url": None,
             "source_name": "KHMI 예측 · 매일 갱신", "text": "\n".join(sentences), "score": None, "link": f"/forecast?region={region}",
             "sentences": [{"text": text} for text in sentences]}
 

@@ -35,7 +35,7 @@ SOURCES = [
      "보증금의 70% 및 3억 원 한도에서 대출이자 중 1.8% 초과분을 최대 2%p 지원한다. 지원 사업장은 1,088곳이다."},
 ]
 INDICATOR = {"kind": "indicator", "title": "서울 주요 지표 (2026년 10월 기준)", "agency": "한국부동산원", "published_at": None, "source_url": "https://example.org",
-             "source_name": "한국부동산원 R-ONE · 서버 계산", "text": "서울의 월세통합가격지수는 2026년 10월 기준 103.9입니다.", "score": None,
+             "source_name": "한국부동산원 R-ONE", "text": "서울의 월세통합가격지수는 2026년 10월 기준 103.9입니다.", "score": None,
              "link": "/region?region=서울", "sentences": [{"text": "서울의 월세통합가격지수는 2026년 10월 기준 103.9입니다.", "facts": ["F1"]}]}
 
 

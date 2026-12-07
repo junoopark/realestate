@@ -97,9 +97,9 @@ function AiBrief({ brief, id }: { brief: Loaded<LedgerBrief>; id: string }) {
     <section className="ai-box" aria-label="AI 브리핑">
       <p className="ai-box-title">
         AI 브리핑{' '}
-        {data && (data.source === 'llm' ? <span className="chip chip-ok">원장과 대조함{data.attempts > 1 ? ' (한 번 다시 씀)' : ''}</span> : <span className="chip chip-plain">원장의 문장 그대로</span>)}
+        {data?.source === 'llm' && <span className="chip chip-plain">AI 작성</span>}
       </p>
-      {!data && brief.status !== 'error' && <Loading label="AI가 원장을 근거로 브리핑을 쓰고 있습니다…" lines={2} />}
+      {!data && brief.status !== 'error' && <Loading label="브리핑을 정리하고 있습니다…" lines={2} />}
       {brief.status === 'error' && !data && <ErrorBox message={brief.message ?? ''} onRetry={brief.reload} />}
       {data && (
         <>
