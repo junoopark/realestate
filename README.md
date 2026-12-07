@@ -1,4 +1,4 @@
-# KHMI AI — Korea Housing Market Intelligence
+# KHMI — Korea Housing Market Intelligence
 
 **시장의 숫자와 정책의 흐름을 한 번에 읽는 주거시장 AI**
 
