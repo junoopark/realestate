@@ -140,21 +140,21 @@ def _prediction_cautions(region: str, prediction: dict | None, thresholds: dict)
     horizons = prediction.get("horizons") or []
     shown = [entry for entry in horizons if entry.get("published")]
     if not shown:
-        reason = next((entry.get("reason") for entry in horizons if entry.get("reason")), None)
-        return [{"level": "확인", "title": "월세 예측을 공개하지 않는 지역", "text": reason or "지난 성적이 직전 값 유지보다 낫지 않았습니다.", "facts": [], "to": "/forecast"}]
+        return [{"level": "확인", "title": "월세 예측을 공개하지 않는 지역", "text": "예측 정확도가 충분하지 않아 이 지역의 월세 예측을 공개하지 않습니다.", "facts": [], "to": "/forecast"}]
     alerts = [entry for entry in shown if entry.get("alert") in ("up", "down")]
     if not alerts:
         return []
     texts = []
+    one = research_forecast.fixed  # 화면(보고서의 예측 참고 절)과 같은 반올림
     for entry in alerts:
         up = entry["alert"] == "up"
         edge = thresholds.get("up" if up else "down", 1 if up else -1)
         chance = entry.get("p_up" if up else "p_down")
-        odds = f"{chance:.0%}" if chance is not None else "50% 이상"
-        texts.append(f"연구 모형은 {entry['h']}개월 뒤({_ym(entry['target_period'])}) 월세통합가격지수가 {edge:+g}% {'이상 오를' if up else '이하로 내릴'} 확률을 "
-                     f"{odds}로 계산했습니다(예측 {entry['point']:.1f}, 80% 범위 {entry['lo']:.1f}~{entry['hi']:.1f}).")
+        odds = f"{one(chance * 100, 0)}%" if chance is not None else "50% 이상"
+        texts.append(f"{entry['h']}개월 뒤({_ym(entry['target_period'])}) 월세통합가격지수가 {abs(edge):g}% 이상 {'오를' if up else '내릴'} 확률은 "
+                     f"{odds}입니다(예측 {one(entry['point'])}, 80% 범위 {one(entry['lo'])}~{one(entry['hi'])}).")
     words = " · ".join(f"{entry['h']}개월 {'급등' if entry['alert'] == 'up' else '급락'} 경보" for entry in alerts)
-    return [{"level": "주의", "title": f"월세 예측 경보: {words}", "text": " ".join(texts) + " 모델 결과이며 확정된 전망이 아닙니다.",
+    return [{"level": "주의", "title": f"월세 예측 경보: {words}", "text": " ".join(texts) + " 예측은 확정된 전망이 아닙니다.",
              "facts": [], "to": f"/forecast?region={region}"}]
 
 

@@ -8,6 +8,7 @@
 """
 
 import json
+from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.orm import Session
@@ -35,6 +36,24 @@ class Rejected(Exception):
 
 class NoRun(Exception):
     """화면에 낼(active) 실행이 아직 없다."""
+
+
+def _rounded(value: float, digits: int) -> Decimal:
+    # Decimal(value) 는 float 에 실제로 담긴 값 그대로다. 딱 절반이면 위로 — 화면(web)의 toFixed · Math.round 와 같은 규칙.
+    # 파이썬 f'{x:.1f}' 는 딱 절반을 짝수 쪽으로 보내 110.25 를 '110.2' 로 쓰고, 화면은 '110.3' 으로 쓴다.
+    return Decimal(value).quantize(Decimal(1).scaleb(-digits), rounding=ROUND_HALF_UP)
+
+
+def fixed(value: float, digits: int = 1) -> str:
+    """서버가 쓰는 예측 문장의 숫자. 화면이 같은 값을 쓴 모양(toFixed)과 끝자리까지 같다: fixed(110.25) → '110.3'."""
+    rounded = _rounded(value, digits)
+    return str(rounded if rounded else abs(rounded))  # -0.0 → 0.0
+
+
+def signed(value: float, digits: int = 1) -> str:
+    """'+2.5' · '-0.4' · '0.0'. fixed 와 같은 반올림이고, 0 으로 반올림되면 부호를 붙이지 않는다."""
+    rounded = _rounded(value, digits)
+    return f"{rounded:+f}" if rounded else str(abs(rounded))
 
 
 def month_add(month: str, k: int) -> str:

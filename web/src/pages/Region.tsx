@@ -38,11 +38,9 @@ function BriefCard({ facts, brief }: { facts: RegionFacts; brief: Loaded<RegionB
       <div className="brief-head">
         <div>
           <h2 id="brief-title">{facts.region} · 최근 {facts.window_months}개월 동향</h2>
-          <p className="card-sub">{monthLong(facts.period)} 기준 · 숫자는 코드가 계산하고 문장만 AI가 씁니다</p>
+          <p className="card-sub">{monthLong(facts.period)} 기준</p>
         </div>
-        {result && (result.source === 'llm'
-          ? <span className="chip chip-ok">AI 작성 · 숫자 검증 통과{result.attempts > 1 ? ' (한 번 다시 씀)' : ''}</span>
-          : <span className="chip chip-warn">규칙으로 만든 문장</span>)}
+        {result?.source === 'llm' && <span className="chip chip-plain">AI 작성</span>}
       </div>
 
       <div className="tiles">
@@ -58,7 +56,7 @@ function BriefCard({ facts, brief }: { facts: RegionFacts; brief: Loaded<RegionB
         </div>
       </div>
 
-      {!result && brief.status !== 'error' && brief.status !== 'empty' && <Loading label="AI가 문장을 쓰고 있습니다. 숫자를 대조한 뒤 보여 드립니다…" />}
+      {!result && brief.status !== 'error' && brief.status !== 'empty' && <Loading label="동향을 정리하고 있습니다…" />}
       {brief.status === 'error' && <ErrorBox message={brief.message ?? ''} onRetry={brief.reload} />}
       {brief.status === 'empty' && <Empty message={brief.message ?? ''} />}
       {result && (
@@ -74,11 +72,6 @@ function BriefCard({ facts, brief }: { facts: RegionFacts; brief: Loaded<RegionB
             ))}
           </ul>
           {result.note && <p className="brief-note">{result.note}</p>}
-          <p className="brief-meta">
-            {result.source === 'llm'
-              ? `${result.model} · ${result.usage?.seconds ?? '—'}초 · 문장 속 숫자, 부호, 1년 전 비교, 기준 시점을 사실 목록과 대조했습니다.${policyCount > 0 ? ' 정책 문장(P)은 정책 원장의 내용만 옮긴 것이며, 대책이 가격에 미친 영향은 다루지 않습니다.' : ''}`
-              : '사실 목록의 표기를 그대로 이어 붙인 문장입니다.'}
-          </p>
         </div>
       )}
 
@@ -95,14 +88,14 @@ function BriefCard({ facts, brief }: { facts: RegionFacts; brief: Loaded<RegionB
         </ul>
         {facts.sources[0]?.url && <p className="chart-note"><a href={facts.sources[0].url} target="_blank" rel="noreferrer">{facts.sources[0].source_name} ↗</a></p>}
         {facts.policies && facts.policies.length > 0 && (
-          <p className="chart-note">정책 사실(P)은 팀이 공식 발표를 읽고 정리한 정책 원장에서 가져옵니다: {facts.policies.map((item, index) => <span key={item.id}>{index > 0 && ' · '}<Link to={`/policy?id=${item.id}`}>{item.short} »</Link></span>)}</p>
+          <p className="chart-note">관련 대책: {facts.policies.map((item, index) => <span key={item.id}>{index > 0 && ' · '}<Link to={`/policy?id=${item.id}`}>{item.short} »</Link></span>)}</p>
         )}
       </details>
     </section>
   )
 }
 
-/** 향후 3·6개월 전망: 연구 모형 결과만 옮긴다. 공개 기준을 넘지 못한 기간은 숫자 대신 그 사실을 보여 준다. */
+/** 향후 3·6개월 전망: 연구 모형 결과만 옮긴다. 공개 기준을 넘지 못한 기간은 숫자 대신 미공개로 보여 준다. */
 function ForecastCard({ region, research }: { region: string; research: Loaded<ResearchForecast> }) {
   const item = regionOf(research.data, region)
   const shown = publishedOf(item)
@@ -117,10 +110,9 @@ function ForecastCard({ region, research }: { region: string; research: Loaded<R
           ))}
         </span>
       </div>
-      <p className="card-sub">연구 모형(DFMBA 10차) 결과입니다. AI가 숫자를 만들지 않습니다.</p>
       {research.status === 'loading' && <Loading label="예측 결과를 불러오고 있습니다…" lines={2} />}
       {research.status === 'error' && <ErrorBox message={research.message ?? ''} onRetry={research.reload} />}
-      {research.status === 'empty' && <Empty message="연구 모형의 결과가 아직 올라오지 않았습니다." />}
+      {research.status === 'empty' && <Empty message="예측 결과가 아직 없습니다." />}
       {research.data && !item && <Empty message="이 지역의 예측 자료가 없습니다." />}
       {research.data && item && (shown.length ? (
         <>
@@ -132,23 +124,22 @@ function ForecastCard({ region, research }: { region: string; research: Loaded<R
                   <>
                     <div className="tile-value">{entry.point?.toFixed(1)} <small style={{ fontSize: 14 }}>({signed(entry.change_pct)})</small></div>
                     <div className="tile-sub">80% 범위 {entry.lo?.toFixed(1)}~{entry.hi?.toFixed(1)} · 급등 확률 {percent(entry.p_up)}</div>
-                    <div className="tile-sub">지난 오차 {entry.backtest.mae?.toFixed(2)}%p (직전 값 유지 {entry.backtest.baseline_mae?.toFixed(2)}%p)</div>
                   </>
                 ) : (
                   <>
                     <div className="tile-value">미공개</div>
-                    <div className="tile-sub">{entry.reason ?? '공개 기준을 넘지 못했습니다.'}</div>
+                    <div className="tile-sub">정확도가 충분하지 않아 공개하지 않습니다.</div>
                   </>
                 )}
               </div>
             ))}
           </div>
-          <p className="brief-meta">지금 {item.now?.toFixed(1) ?? '–'} · {monthLong(research.data.base_period)}. 모델 결과이며 확정된 전망이 아닙니다. 사고팔 시점은 추천하지 않습니다.</p>
+          <p className="brief-meta">현재 {item.now?.toFixed(1) ?? '–'}({monthLong(research.data.base_period)}) · 예측은 확정된 전망이 아닙니다.</p>
         </>
       ) : (
-        <p className="brief-note">이 지역은 예측을 공개하지 않습니다. {item.horizons[0]?.reason ?? ''} 지금까지의 흐름만 아래 차트에서 보여 드립니다.</p>
+        <p className="brief-note">이 지역은 예측 정확도가 충분하지 않아 예측을 공개하지 않습니다.</p>
       ))}
-      <p style={{ marginTop: 10 }}><Link to={`/forecast?region=${encodeURIComponent(region)}`} className="more">예측 지표에서 범위·지난 성적 보기 →</Link></p>
+      <p style={{ marginTop: 10 }}><Link to={`/forecast?region=${encodeURIComponent(region)}`} className="more">예측 자세히 보기 →</Link></p>
     </section>
   )
 }
@@ -211,8 +202,7 @@ function FlowChart({ region, bundle }: { region: string; bundle: Loaded<Bundle> 
             {(ledger.status === 'error' || zones.status === 'error') && <span>정책 시점·규제지역 자료를 불러오지 못해 지수만 보여 드립니다.</span>}
           </div>
           <p className="chart-note">
-            매매·전세는 아파트 가격지수, 월세는 월세통합가격지수입니다. 규제지역 음영은 그 달 말 시도 안 시군구 가운데 조정대상지역·투기과열지구·투기지역에 든 비율입니다.
-            같은 기간을 나란히 놓았을 뿐, 정책이 가격을 움직였다는 뜻은 아닙니다. <Link to="/policy">정책 기조와 대책 →</Link> <Link to="/policy/zones">규제지역 지도 →</Link>
+            정책 시점과 가격을 나란히 놓았을 뿐, 정책의 효과를 뜻하지는 않습니다. <Link to="/policy">정책 기조와 대책 →</Link> <Link to="/policy/zones">규제지역 지도 →</Link>
           </p>
         </>
       )}
@@ -291,12 +281,12 @@ export function Region() {
               {WINDOWS.map((value) => <button key={value} type="button" aria-pressed={value === months} onClick={() => choose({ months: value })}>{value}개월</button>)}
             </div>
           </div>
-          <p className="filters-note">기간은 동향 평가와 AI 문장에 적용됩니다. 표의 변화는 1년 전과 비교합니다.</p>
+          <p className="filters-note">기간은 동향 평가에 적용되고, 표의 변화는 1년 전과 비교합니다.</p>
         </div>
 
         <div className="section grid-2">
           <div className="stack">
-            {facts.status === 'loading' && <div className="card"><Loading label="지표를 받아 숫자를 계산하고 있습니다…" lines={4} /></div>}
+            {facts.status === 'loading' && <div className="card"><Loading label="지표를 불러오고 있습니다…" lines={4} /></div>}
             {facts.status === 'error' && <div className="card"><ErrorBox message={facts.message ?? ''} onRetry={() => { facts.reload(); brief.reload() }} /></div>}
             {facts.status === 'empty' && <div className="card"><Empty message={facts.message ?? ''} /></div>}
             {facts.data && (

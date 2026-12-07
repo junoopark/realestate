@@ -46,23 +46,21 @@ function Answer({ result }: { result: AskResult }) {
   const cited = result.sources.filter((source) => source.cited)
   const others = result.sources.filter((source) => !source.cited)
   const answered = result.kind === 'answer'
-  const guided = result.kind === 'advice' || result.kind === 'forecast'
 
   return (
     <div className="answer">
       <div className="answer-head">
-        {answered && <span className="chip chip-ok">근거와 대조함{result.attempts > 1 ? ' (한 번 다시 씀)' : ''}</span>}
+        {answered && <span className="chip chip-plain">AI 답변</span>}
         {result.kind === 'no_evidence' && <span className="chip chip-plain">자료에서 찾지 못함</span>}
         {result.kind === 'advice' && <span className="chip chip-warn">판단은 드리지 않습니다</span>}
-        {result.kind === 'forecast' && <span className="chip chip-warn">전망은 예측 모델 결과로만</span>}
-        {result.kind === 'sources_only' && <span className="chip chip-warn">검사를 통과한 답이 없어 근거만 제공</span>}
+        {result.kind === 'forecast' && <span className="chip chip-plain">예측 결과</span>}
+        {result.kind === 'sources_only' && <span className="chip chip-plain">근거 자료만 보여 드립니다</span>}
       </div>
 
       {result.note && <p className={result.kind === 'no_evidence' ? 'answer-empty' : 'brief-note'}>{result.note}</p>}
 
       {result.sentences.length > 0 && (
         <>
-          {guided && <p className="answer-sub">서버가 계산한 숫자 (AI가 쓴 문장이 아닙니다)</p>}
           <ul className="sentences">
             {result.sentences.map((sentence) => (
               <li key={sentence.text}>
@@ -95,7 +93,7 @@ function Answer({ result }: { result: AskResult }) {
 
       {answered && (
         <p className="brief-meta">
-          {result.model} · {result.usage?.seconds ?? '—'}초 · AI가 검토한 정책 자료를 근거로 쓴 답입니다. 문장의 숫자와 근거 번호는 대조했지만 틀릴 수 있으니, 번호를 눌러 근거를 확인해 주세요.
+          AI가 정책 자료를 근거로 쓴 답입니다. 틀릴 수 있으니 번호를 눌러 근거를 확인해 주세요.
         </p>
       )}
     </div>
@@ -175,7 +173,7 @@ export function Ask() {
         <div className="wrap">
           <div>
             <h1>KHMI에게 묻기 <small>with AI</small></h1>
-            <p>검토한 정책 자료를 근거로 답하고, 근거 번호로 원문을 확인할 수 있게 합니다. 가격 전망은 예측 모델 결과로만 안내하고, 사고팔지에 대한 판단은 하지 않습니다.</p>
+            <p>부동산 정책·지표·용어를 물으면 공식 자료를 근거로 답합니다. 근거 번호를 누르면 원문을 확인할 수 있고, 사고팔지에 대한 판단은 하지 않습니다.</p>
           </div>
         </div>
       </div>
@@ -198,7 +196,7 @@ export function Ask() {
               <div className="card">
                 {turn.status === 'loading' && (
                   <div className="state" role="status">
-                    <p className="state-label">자료를 찾고 답을 쓰는 중입니다. 답의 숫자를 근거와 대조한 뒤 보여 드립니다…</p>
+                    <p className="state-label">자료를 찾고 답을 쓰는 중입니다…</p>
                     <div className="skeleton" aria-hidden="true"><span style={{ width: '92%' }} /><span style={{ width: '78%' }} /><span style={{ width: '60%' }} /></div>
                     <button type="button" className="button" onClick={() => running.current?.abort()}>멈추기</button>
                   </div>

@@ -30,7 +30,7 @@ function toMarkdown(report: Report): string {
   report.cautions.forEach((caution) => lines.push(`- **[${caution.level}] ${caution.title}** — ${caution.text}`))
   const shown = publishedOf(report.forecast)
   if (shown.length) {
-    lines.push('', '## 참고: 월세 예측 (연구 모형 결과)', '')
+    lines.push('', '## 참고: 아파트 월세 3·6개월 예측', '')
     shown.forEach((entry) => lines.push(`- ${entry.h}개월 뒤(${periodLabel(entry.target_period, true)}) 월세통합가격지수 ${entry.point} (${signed(entry.change_pct)}, 80% 범위 ${entry.lo}~${entry.hi}), 현재 ${report.forecast?.now ?? '–'}. 확정된 전망이 아닙니다.`))
   }
   lines.push('', '## 근거와 출처', '')
@@ -64,10 +64,9 @@ function Body({ report, waiting }: { report: Report; waiting: boolean }) {
         <div className="brief-head">
           <div>
             <h2 id="sum-title">{report.region} 요약</h2>
-            <p className="card-sub">{periodLabel(report.period, true)} 기준 · 숫자는 코드가 계산하고 문장만 AI가 씁니다</p>
+            <p className="card-sub">{periodLabel(report.period, true)} 기준</p>
           </div>
-          {waiting ? <span className="chip chip-plain">AI 요약을 쓰는 중…</span>
-            : report.summary.source === 'llm' ? <span className="chip chip-ok">AI 작성 · 숫자 검증 통과{report.summary.attempts > 1 ? ' (한 번 다시 씀)' : ''}</span> : <span className="chip chip-warn">사실을 그대로 옮긴 문장</span>}
+          {waiting ? <span className="chip chip-plain">요약 작성 중…</span> : report.summary.source === 'llm' && <span className="chip chip-plain">AI 작성</span>}
         </div>
         <ul className="sentences">
           {report.summary.sentences.map((sentence) => (
@@ -82,7 +81,7 @@ function Body({ report, waiting }: { report: Report; waiting: boolean }) {
 
       <section className="card report-section" aria-labelledby="s1-title">
         <h2 id="s1-title">1. 지역 상황</h2>
-        <p className="card-sub">현재 값, 1년 전 대비 변화, 17개 시도 중 순위. ‘평소 범위 밖’은 이 지역의 2016년 이후 값들과 견준 표시입니다.</p>
+        <p className="card-sub">현재 값, 1년 전 대비 변화, 17개 시도 중 순위 · ‘평소 범위 밖’은 2016년 이후 이 지역에서 드문 수준</p>
         {report.groups.map((group) => (
           <div key={group.id} style={{ marginTop: 16 }}>
             <h3>{group.title} <span className="note" style={{ fontWeight: 400 }}>· {group.question}</span></h3>
@@ -150,7 +149,7 @@ function Body({ report, waiting }: { report: Report; waiting: boolean }) {
             </tbody>
           </table>
         </div>
-        <p className="note" style={{ marginTop: 8 }}>‘이 지역’ 칸은 대책의 이름·요약·핵심 내용에 적힌 범위 낱말(수도권, 규제지역)로만 판단했습니다. 적용 범위와 예외는 각 대책의 원문에서 확인해 주세요.</p>
+        <p className="note" style={{ marginTop: 8 }}>적용 범위와 예외는 각 대책의 원문에서 확인해 주세요.</p>
         {report.policy.recent.length > 0 && (
           <>
             <h3 style={{ marginTop: 16 }}>최근 공식 발표</h3>
@@ -163,7 +162,6 @@ function Body({ report, waiting }: { report: Report; waiting: boolean }) {
 
       <section className="card report-section" aria-labelledby="s3-title">
         <h2 id="s3-title">3. 주의할 점</h2>
-        <p className="card-sub">정해 둔 규칙으로 고른 항목입니다: 평소 범위를 벗어난 지표, 예측 경보, 규제지역, 최근 대책의 체크포인트, 자료의 범위.</p>
         <div style={{ marginTop: 8 }}>
           {report.cautions.map((caution) => (
             <div key={caution.title} className="caution">
@@ -182,10 +180,10 @@ function Body({ report, waiting }: { report: Report; waiting: boolean }) {
         <section className="card report-section" aria-labelledby="fc-title">
           <h2 id="fc-title">참고: 아파트 월세 3·6개월 예측</h2>
           {report.forecast.horizons.map((entry) => (entry.published
-            ? <p key={entry.h} className="prose" style={{ marginTop: 8 }}>연구 모형은 {entry.h}개월 뒤({periodLabel(entry.target_period, true)}) 월세통합가격지수를 {entry.point?.toFixed(1)}({signed(entry.change_pct)}, 80% 범위 {entry.lo?.toFixed(1)}~{entry.hi?.toFixed(1)})로 계산했습니다. 급등(+1% 이상) 확률은 {entry.p_up == null ? '–' : `${Math.round(entry.p_up * 100)}%`}입니다.</p>
-            : <p key={entry.h} className="prose" style={{ marginTop: 8 }}>{entry.h}개월 예측은 공개하지 않습니다. {entry.reason}</p>))}
-          <p className="prose" style={{ marginTop: 8 }}>모델 결과이며 확정된 전망이 아닙니다.</p>
-          <p className="no-print" style={{ marginTop: 6 }}><Link to={`/forecast?region=${encodeURIComponent(report.region)}`} className="more">예측 지표에서 지난 성적 보기 →</Link></p>
+            ? <p key={entry.h} className="prose" style={{ marginTop: 8 }}>{entry.h}개월 뒤({periodLabel(entry.target_period, true)}) 월세통합가격지수는 {entry.point?.toFixed(1)}({signed(entry.change_pct)}, 80% 범위 {entry.lo?.toFixed(1)}~{entry.hi?.toFixed(1)})로 예측됩니다. 1% 이상 오를 확률은 {entry.p_up == null ? '–' : `${Math.round(entry.p_up * 100)}%`}입니다.</p>
+            : <p key={entry.h} className="prose" style={{ marginTop: 8 }}>{entry.h}개월 예측은 정확도가 충분하지 않아 공개하지 않습니다.</p>))}
+          <p className="prose" style={{ marginTop: 8 }}>예측은 확정된 전망이 아닙니다.</p>
+          <p className="no-print" style={{ marginTop: 6 }}><Link to={`/forecast?region=${encodeURIComponent(report.region)}`} className="more">예측 자세히 보기 →</Link></p>
         </section>
       )}
 
@@ -196,7 +194,7 @@ function Body({ report, waiting }: { report: Report; waiting: boolean }) {
         </div>
         <ul className="table-note">{report.notes.map((note) => <li key={note}>{note}</li>)}</ul>
         <p className="stamp">
-          <span>지표를 기관에서 받은 시각 <b>{kstText(report.data_fetched_at)}</b> (한국 시간)</span>
+          <span>지표 갱신 <b>{kstText(report.data_fetched_at)}</b></span>
           <span>자료 {[...new Set(report.sources.map((source) => source.source_name).filter(Boolean))].join(' · ')}</span>
         </p>
       </details>

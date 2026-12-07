@@ -132,10 +132,10 @@ def region_flow(page):
     page.goto(BASE + "/forecast")                                                         # 연구 모형(3·6개월): 올라온 결과가 있으면 표, 없으면 '아직 없음'
     expect(page.get_by_role("button", name="서비스 모형 · 3개월")).to_have_count(0)        # 서비스 모형은 화면에서 내렸다
     table = page.locator("section[aria-labelledby='research-all-title'] tbody tr")
-    expect(table.first.or_(page.get_by_text("연구 모형의 첫 결과가 아직 올라오지 않았습니다"))).to_be_visible(timeout=SLOW)
+    expect(table.first.or_(page.get_by_text("예측 결과가 아직 없습니다"))).to_be_visible(timeout=SLOW)
     if table.count():
         expect(table).to_have_count(17)
-        expect(page.locator("section[aria-labelledby='research-model-title'] .steps > li")).to_have_count(5)   # 연구 모형을 계산하는 다섯 단계
+        expect(page.locator("section[aria-labelledby='research-model-title'] .steps > li")).to_have_count(5)   # 접어 둔 '예측 방법과 지난 성적' 안의 계산 다섯 단계
         page.get_by_role("button", name="6개월 뒤").click()
         expect(page.get_by_role("heading", name="지역별 6개월 예측 변화")).to_be_visible()
         assert "h=6" in page.url
@@ -185,14 +185,14 @@ def alternative_flows(context):
     expect(page.locator("section[aria-labelledby='brief-title']").get_by_text("서버에 연결하지 못했습니다")).to_be_visible(timeout=SLOW)
     page.screenshot(path=str(OUT / "alt-brief-down.png"))
     page.unroute("**/api/ai/region/brief**")
-    # 3) AI 가 검사를 통과하지 못해 규칙 문장으로 대신한 경우 → 그 사실을 표시.
+    # 3) AI 가 검사를 통과하지 못해 규칙 문장으로 대신한 경우 → 'AI 작성' 표시 없이, 대신한 사실(note)만 보인다.
     rule = ('{"region":"대구","window_months":3,"period":"2026-10","sentences":[{"text":"대구의 월세통합가격지수는 2026년 10월 기준 100.4입니다.","facts":["F1"]}],'
             '"source":"rule","verified":true,"attempts":2,"model":null,"note":"AI 문장이 검증을 통과하지 못해 규칙으로 만든 문장을 보여 드립니다.",'
             '"problems":["문장 1: 근거로 적은 사실에 없는 숫자(3.5)가 있습니다."],"usage":null,"generated_at":"2026-12-03T00:00:00+00:00"}')
     page.route("**/api/ai/region/brief**", lambda route: route.fulfill(status=200, content_type="application/json", body=rule))
     page.goto(BASE + "/region?region=대구")
-    expect(page.get_by_text("규칙으로 만든 문장", exact=True)).to_be_visible(timeout=SLOW)
-    expect(page.get_by_text("AI 문장이 검증을 통과하지 못해")).to_be_visible()
+    expect(page.get_by_text("AI 문장이 검증을 통과하지 못해")).to_be_visible(timeout=SLOW)
+    expect(page.get_by_text("AI 작성", exact=True)).to_have_count(0)
     page.unroute("**/api/ai/region/brief**")
     # 4) 자료가 없는 지역(404) → 빈 결과.
     page.route("**/api/ai/region/facts**", lambda route: route.fulfill(status=404, content_type="application/json", body='{"detail": "제주의 월세통합가격지수 자료가 없습니다."}'))

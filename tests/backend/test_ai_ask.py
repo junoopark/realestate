@@ -238,7 +238,7 @@ def test_advice_and_forecast_questions_do_not_reach_the_model(local_database, mo
     assert advice["sentences"] == [{"text": INDICATOR["sentences"][0]["text"], "sources": [1]}] and advice["sources"][0]["kind"] == "indicator"
     assert {"label": "서울 지역 브리핑 보기", "to": "/region?region=서울"} in advice["links"]
     forecast = ask.answer("부산 전세 앞으로 오를까?")
-    assert forecast["kind"] == "forecast" and "예측 모델" in forecast["note"] and forecast["sentences"] == []
+    assert forecast["kind"] == "forecast" and "KHMI 예측 결과로만" in forecast["note"] and forecast["sentences"] == []
     assert forecast["links"][0] == {"label": "부산 지역 브리핑 보기", "to": "/region?region=부산"}
     assert ask.answer("집값 전망 알려줘")["links"][0]["to"] == "/region"
     assert ask.find_region("분당 아파트") == "경기" and ask.find_region("대책 내용") is None
@@ -252,7 +252,7 @@ def test_forecast_questions_show_the_model_result_not_a_model_written_outlook(lo
     result = {"base_period": "2026-10", "regions": [
         {"region": "서울", "now": 103.9, "horizons": [
             {"h": 3, "target_period": "2027-01", "published": True, "point": 106.0, "change_pct": 2.0, "lo": 105.7, "hi": 106.8},
-            {"h": 6, "target_period": "2027-04", "published": True, "point": 107.5, "change_pct": 3.5, "lo": 106.0, "hi": 109.1}]},
+            {"h": 6, "target_period": "2027-04", "published": True, "point": 107.5, "change_pct": 3.25, "lo": 106.0, "hi": 110.25}]},
         {"region": "세종", "now": 101.5, "horizons": [
             {"h": 3, "target_period": "2027-01", "published": False, "reason": reason, "point": None, "change_pct": None, "lo": None, "hi": None},
             {"h": 6, "target_period": "2027-04", "published": False, "reason": reason}]},
@@ -263,16 +263,17 @@ def test_forecast_questions_show_the_model_result_not_a_model_written_outlook(lo
     seoul = ask.answer("서울 월세 앞으로 오를까?")
     assert seoul["kind"] == "forecast" and seoul["attempts"] == 0 and [source["kind"] for source in seoul["sources"]] == ["indicator", "forecast"]
     assert seoul["sentences"][0] == {"text": INDICATOR["sentences"][0]["text"], "sources": [1]}
-    assert seoul["sentences"][1] == {"text": "연구 모형이 계산한 서울 월세통합가격지수의 3개월 뒤(2027년 1월) 값은 106.0이고, 80% 범위는 105.7~106.8입니다.", "sources": [2]}
-    assert seoul["sentences"][2]["text"].startswith("연구 모형이 계산한 서울 월세통합가격지수의 6개월 뒤(2027년 4월) 값은 107.5이고")
-    assert seoul["sentences"][3]["text"] == "2026년 10월 값(103.9)과 견준 변화율은 3개월 뒤 +2.0%, 6개월 뒤 +3.5%입니다. 모델 결과이며 확정된 전망이 아닙니다."
-    assert seoul["sources"][1]["title"] == "서울 아파트 월세 3·6개월 예측 (연구 모형 결과)"
+    assert seoul["sentences"][1] == {"text": "서울 월세통합가격지수의 3개월 뒤(2027년 1월) 예측값은 106.0이고, 80% 범위는 105.7~106.8입니다.", "sources": [2]}
+    # 딱 절반(110.25 · 3.25)은 화면(toFixed)처럼 위로 반올림한다 — 파이썬 f'{:.1f}' 였다면 110.2 · +3.2 로 화면과 어긋난다.
+    assert seoul["sentences"][2]["text"] == "서울 월세통합가격지수의 6개월 뒤(2027년 4월) 예측값은 107.5이고, 80% 범위는 106.0~110.3입니다."
+    assert seoul["sentences"][3]["text"] == "2026년 10월 값(103.9)과 견준 변화율은 3개월 뒤 +2.0%, 6개월 뒤 +3.3%입니다. 예측은 확정된 전망이 아닙니다."
+    assert seoul["sources"][1]["title"] == "서울 아파트 월세 3·6개월 예측"
     assert seoul["sources"][1]["link"] == "/forecast?region=서울" and all(source["cited"] for source in seoul["sources"])
     assert {"label": "예측 지표 보기", "to": "/forecast?region=서울"} in seoul["links"]
     sejong = ask.answer("세종 월세 전망 알려줘")
-    assert sejong["sentences"][-1]["text"] == f"세종의 월세 예측은 공개하지 않습니다. {reason}"
+    assert sejong["sentences"][-1]["text"] == "세종의 월세 예측은 정확도가 충분하지 않아 공개하지 않습니다."
     daejeon = [sentence["text"] for sentence in ask.answer("대전 월세 전망 알려줘")["sentences"]]
-    assert "변화율은 3개월 뒤 0.0%입니다." in daejeon[2] and daejeon[3] == f"6개월 예측은 공개하지 않습니다. {reason}"
+    assert "변화율은 3개월 뒤 0.0%입니다." in daejeon[2] and daejeon[3] == "6개월 예측은 정확도가 충분하지 않아 공개하지 않습니다."
     # 예측을 받지 못하거나 아직 올라온 결과가 없으면 그 근거만 빠지고, 지금까지의 숫자는 그대로 보여 준다.
     for error in (RuntimeError("DB"), research_forecast.NoRun()):
         def down(error=error):

@@ -260,11 +260,10 @@ function SummaryTable({ bundle, list, view }: { bundle: Bundle; list: Variable[]
   )
 }
 
-/** 자료 출처 한 줄: DB 기본 패널 + Open API 매일 갱신. */
+/** 자료 출처 한 줄: 기관과 마지막 갱신일. (기본 패널 · Open API 계열 수 같은 수집 방법은 사이트 소개의 '데이터 · 방법'에 둔다.) */
 function sourceNote(bundle: Bundle) {
-  const base = bundle.panel?.generated ? bundle.panel.generated.split('|')[0].trim() : ''
   const live = liveInfo(bundle)
-  return `자료: KHMI DB(Supabase) — DFMBA 전처리본${base ? `(${base})` : ''} 기본 패널 + Open API 매일 갱신 ${live.count}개 계열${live.lastFetched ? `(마지막 수집 ${live.lastFetched.slice(0, 10)})` : ''}.`
+  return `자료: 한국부동산원 · 한국은행 · 통계청 · 국토교통부 등${live.lastFetched ? ` · ${live.lastFetched.slice(0, 10)} 갱신` : ''}.`
 }
 
 function Overview({ bundle, view, update }: { bundle: Bundle; view: View; update: (patch: Partial<View>) => void }) {
@@ -291,7 +290,7 @@ function Overview({ bundle, view, update }: { bundle: Bundle; view: View; update
           )
         })}
       </div>
-      <p className="note section">{sourceNote(bundle)} 해설 문장은 수치에서 자동으로 만들며, 방향 해석은 데이터사전의 예상 부호만 근거로 합니다.</p>
+      <p className="note section">{sourceNote(bundle)}</p>
     </div>
   )
 }
@@ -328,7 +327,7 @@ function DriverView({ bundle, driver, view, update }: { bundle: Bundle; driver: 
         <div className="grid-even">
           {list.map((variable) => <VariableCard key={`${variable.id}:${view.mode}`} bundle={bundle} variable={variable} view={view} />)}
         </div>
-        <p className="note">{sourceNote(bundle)} 전처리본의 보완값이 포함되어 있으며 각 차트의 ‘해설·출처’에서 방법을 확인할 수 있습니다. 해설 문장은 수치에서 자동으로 만들며, 방향 해석은 데이터사전의 예상 부호만 근거로 합니다.</p>
+        <p className="note">{sourceNote(bundle)} 일부 과거 값은 빈 값을 보완한 것입니다.</p>
       </div>
     </div>
   )

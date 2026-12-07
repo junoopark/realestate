@@ -56,9 +56,9 @@ KEY_TERM = re.compile(r"\d{1,2}[·.]\d{1,2}|[A-Za-z]{2,6}")
 NOTE_NO_EVIDENCE = ("검토한 정책 자료 가운데 이 질문에 직접 답하는 내용을 찾지 못했습니다. 추측으로 답하지 않습니다. "
                     "정책 이름이나 시기를 넣으면 찾을 가능성이 높아집니다. 예: “10·15 대책 대출 한도”")
 NOTE_ADVICE = "사라·팔라는 판단은 드리지 않습니다. 자금 사정과 대출 조건에 따라 답이 달라지기 때문입니다. 대신 판단에 쓸 자료를 안내해 드립니다."
-NOTE_FORECAST = ("가격 전망은 예측 모델(연구 모형) 결과로만 답합니다. AI가 전망을 따로 만들지 않습니다. "
-                 "연구 모형은 아파트 월세(월세통합가격지수)의 3·6개월 뒤만 다루며, 매매·전세는 지금까지의 숫자만 보여 드립니다.")
-NOTE_SOURCES_ONLY = "근거와 대조한 검사를 통과한 답을 만들지 못했습니다. 틀릴 수 있는 답 대신, 찾은 자료를 그대로 보여 드립니다."
+NOTE_FORECAST = ("가격 전망은 KHMI 예측 결과로만 답합니다. "
+                 "예측은 아파트 월세(월세통합가격지수)의 3·6개월 뒤만 다루며, 매매·전세는 지금까지의 숫자만 보여 드립니다.")
+NOTE_SOURCES_ONLY = "확인된 답을 만들지 못해, 찾은 자료를 그대로 보여 드립니다."
 
 
 class Unavailable(Exception):
@@ -187,16 +187,18 @@ def _forecast_source(region: str) -> dict | None:
     shown = [entry for entry in item.get("horizons", []) if entry.get("published") and entry.get("point") is not None]
     if shown and item.get("now") is not None:
         # 숫자 뒤에 조사를 바로 붙이면 '103.9과'처럼 틀리는 경우가 생긴다. 조사는 '값' 뒤에 오게 한다.
-        sentences = [f"연구 모형이 계산한 {region} 월세통합가격지수의 {entry['h']}개월 뒤({month(entry['target_period'])}) 값은 {entry['point']:.1f}이고, "
-                     f"80% 범위는 {entry['lo']:.1f}~{entry['hi']:.1f}입니다." for entry in shown]
-        changes = ", ".join(f"{entry['h']}개월 뒤 {entry['change_pct']:+.1f}%" if round(entry["change_pct"], 1) else f"{entry['h']}개월 뒤 0.0%" for entry in shown)
-        sentences.append(f"{month(result['base_period'])} 값({item['now']:.1f})과 견준 변화율은 {changes}입니다. 모델 결과이며 확정된 전망이 아닙니다.")
-        sentences += [f"{entry['h']}개월 예측은 공개하지 않습니다. {entry.get('reason') or ''}".strip() for entry in item.get("horizons", []) if not entry.get("published")]
+        # 숫자는 화면과 같은 반올림으로 쓴다(research_forecast.fixed) — 같은 예측이 화면과 답에서 끝자리까지 같게.
+        one, sign = research_forecast.fixed, research_forecast.signed
+        sentences = [f"{region} 월세통합가격지수의 {entry['h']}개월 뒤({month(entry['target_period'])}) 예측값은 {one(entry['point'])}이고, "
+                     f"80% 범위는 {one(entry['lo'])}~{one(entry['hi'])}입니다." for entry in shown]
+        changes = ", ".join(f"{entry['h']}개월 뒤 {sign(entry['change_pct'])}%" for entry in shown)
+        sentences.append(f"{month(result['base_period'])} 값({one(item['now'])})과 견준 변화율은 {changes}입니다. 예측은 확정된 전망이 아닙니다.")
+        # 비공개 사유(백테스트 비교)는 화면과 같이 쉬운 말로 줄인다. 자세한 기준은 예측 지표 화면의 '예측 방법과 지난 성적'에 있다.
+        sentences += [f"{entry['h']}개월 예측은 정확도가 충분하지 않아 공개하지 않습니다." for entry in item.get("horizons", []) if not entry.get("published")]
     else:
-        reason = next((entry.get("reason") for entry in item.get("horizons", []) if entry.get("reason")), None)
-        sentences = [f"{region}의 월세 예측은 공개하지 않습니다. {reason or '지난 성적이 직전 값 유지보다 낫지 않았습니다.'}"]
-    return {"kind": "forecast", "title": f"{region} 아파트 월세 3·6개월 예측 (연구 모형 결과)", "agency": "KHMI 연구 모형", "published_at": None, "source_url": None,
-            "source_name": "KHMI 연구 모형(DFMBA 10차) · 매일 계산", "text": "\n".join(sentences), "score": None, "link": f"/forecast?region={region}",
+        sentences = [f"{region}의 월세 예측은 정확도가 충분하지 않아 공개하지 않습니다."]
+    return {"kind": "forecast", "title": f"{region} 아파트 월세 3·6개월 예측", "agency": "KHMI 예측", "published_at": None, "source_url": None,
+            "source_name": "KHMI 예측 · 매일 갱신", "text": "\n".join(sentences), "score": None, "link": f"/forecast?region={region}",
             "sentences": [{"text": text} for text in sentences]}
 
 

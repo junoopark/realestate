@@ -47,7 +47,7 @@ function HorizonTile({ item, threshold }: { item: ResearchHorizon; threshold: Re
       ) : (
         <>
           <div className="tile-value">미공개</div>
-          <div className="tile-sub">{item.reason ?? '공개 기준을 넘지 못했습니다.'}</div>
+          <div className="tile-sub">정확도가 충분하지 않아 공개하지 않습니다.</div>
         </>
       )}
     </div>
@@ -77,10 +77,10 @@ function LevelChart({ data, item }: { data: ResearchForecast; item: ResearchRegi
                  label={`${item.region} 월세통합가격지수 최근 ${LEVEL_MONTHS / 12}년${shown ? `과 ${tail.shown.map((entry) => entry.h).join('·')}개월 뒤 예측` : ''}`}
                  series={[
                    { key: 'actual', name: '실제 지수', color: 'var(--series-1)', values: [...past, ...tail.periods.map(() => null)] },
-                   ...(shown ? [{ key: 'predicted', name: '예측 (연구 모형)', color: 'var(--series-1)', values: ahead(tail.point), dashedFrom: 0, sparse: true }] : []),
+                   ...(shown ? [{ key: 'predicted', name: '예측', color: 'var(--series-1)', values: ahead(tail.point), dashedFrom: 0, sparse: true }] : []),
                  ]}
                  range={shown ? { name: '80% 범위', lo: ahead(tail.lo), hi: ahead(tail.hi) } : undefined} nowAt={shown ? past.length - 1 : undefined} />
-      <p className="chart-note">점선은 {tail.shown.map((entry) => `${entry.h}개월 뒤(${month(entry.target_period)})`).join('와 ') || '예측'}의 예측을 잇습니다. 연구 모형은 그 사이 달을 따로 계산하지 않습니다.</p>
+      <p className="chart-note">점선은 {tail.shown.map((entry) => `${entry.h}개월 뒤(${month(entry.target_period)})`).join('와 ') || '예측'}의 예측을 이은 선입니다.</p>
     </div>
   )
 }
@@ -98,19 +98,19 @@ function BacktestChart({ region, h, item }: { region: string; h: ResearchH; item
       {backtest.status === 'empty' && <Empty message="이 지역의 지난 예측 기록이 없습니다." />}
       {rows.length > 0 && (
         <>
-          <LineChart periods={rows.map((row) => row.t)} height={240} zeroLine label={`${region} ${h}개월 변화율: 결정월마다 연구 모형이 낸 예측과 실제`}
+          <LineChart periods={rows.map((row) => row.t)} height={240} zeroLine label={`${region} ${h}개월 변화율: 그때의 예측과 실제`}
                      format={(value, axis) => (axis ? fmtAxis(value) : `${value.toFixed(2)}%`)} unitLabel="%"
                      series={[
                        { key: 'y', name: '실제 변화', color: 'var(--series-1)', values: rows.map((row) => row.y) },
-                       { key: 'e2', name: '연구 모형 예측', color: 'var(--series-2)', values: rows.map((row) => row.e2) },
+                       { key: 'e2', name: '그때의 예측', color: 'var(--series-2)', values: rows.map((row) => row.e2) },
                      ]} />
-          <p className="chart-note">가로축은 결정월(그 달 초에 알 수 있던 자료로 예측한 달)입니다. 0 선은 ‘지금 값 그대로’(직전 값 유지)에 해당합니다.</p>
+          <p className="chart-note">가로축은 예측한 달, 값은 그 뒤 {h}개월 동안의 변화율입니다.</p>
         </>
       )}
       {stats && (
         <dl className="kv small" style={{ marginTop: 6 }}>
-          <dt>평균 오차</dt><dd>연구 모형 {pp(stats.mae)} · 직전 값 유지 {pp(stats.baseline_mae)} · AR(비교용) {pp(stats.ar_mae)} · 비교 {stats.n}개월</dd>
-          <dt>80% 범위 적중</dt><dd>{percent(stats.coverage80)}{stats.coverage_n ? ` (${stats.coverage_n}개월, 그때까지의 오차로 잡은 범위에 실제 값이 든 비율)` : ''}</dd>
+          <dt>평균 오차</dt><dd>{pp(stats.mae)} (지금 값 그대로 둘 때 {pp(stats.baseline_mae)})</dd>
+          <dt>80% 범위 적중</dt><dd>{percent(stats.coverage80)}</dd>
         </dl>
       )}
     </div>
@@ -122,7 +122,7 @@ function Detail({ data, item, h }: { data: ResearchForecast; item: ResearchRegio
   return (
     <section className="card" aria-labelledby="research-det-title">
       <div className="card-head">
-        <h2 id="research-det-title">{item.region} · 연구 모형 3·6개월 전망</h2>
+        <h2 id="research-det-title">{item.region} · 3·6개월 전망</h2>
         <span className="row" style={{ gap: 4 }}>{data.horizons.map((value) => <AlertChip key={value} item={horizonOf(item, value)} />)}</span>
       </div>
       <div className="tiles">
@@ -166,8 +166,8 @@ function TrackRecord({ data }: { data: ResearchForecast }) {
   const up = data.model.event_threshold_pct.up ?? 1
   const down = data.model.event_threshold_pct.down ?? -1
   return (
-    <section className="card" aria-labelledby="research-record-title">
-      <h2 id="research-record-title">지난 성적 (백테스트)</h2>
+    <section aria-labelledby="research-record-title">
+      <h3 id="research-record-title">지난 성적 (백테스트)</h3>
       <p className="card-sub">
         결정월마다 ‘그 달 초에 알 수 있던 자료’로 다시 학습해 예측을 내고, h개월 뒤 실제 값과 견주었습니다. 나중에 나온 자료는 쓰지 않습니다.
         오차는 h개월 변화율이 평균 몇 %p 틀렸는지입니다.
@@ -249,8 +249,8 @@ function ModelInfo({ data }: { data: ResearchForecast }) {
   const train = data.summary[String(data.horizons[0])]?.train
   const split = Object.entries(data.source.gj_split ?? {})
   return (
-    <section className="card" aria-labelledby="research-model-title">
-      <h2 id="research-model-title">연구 모형은 이렇게 계산합니다</h2>
+    <section aria-labelledby="research-model-title" style={{ marginTop: 16 }}>
+      <h3 id="research-model-title">이렇게 계산합니다</h3>
       <ol className="steps" style={{ marginTop: 8 }}>
         <li><div><strong>설명변수 {data.model.n_features}개</strong>인구·소득·공급·거래·금융·금리·심리·거시 지표를 서비스가 매일 모으는 지표 패널에서 그대로 가져와, 연구와 같은 방식으로 바꿉니다(예: 12개월 로그 변화).</div></li>
         <li><div><strong>최근 {data.model.window_years}년으로 다시 학습</strong>결정월마다 정답이 확정된 직전 {data.model.window_years}년 자료로 랜덤포레스트(RF) · 엑스트라트리(ET) · XGBoost 세 모형을 새로 맞춥니다. 17개 시도 자료를 한데 모아 학습합니다.</div></li>
@@ -313,7 +313,7 @@ function Body({ data, region, select, h, setH }: { data: ResearchForecast; regio
         <div className="seg" role="group" aria-label="예측 기간">
           {RESEARCH_HORIZONS.map((value) => <button key={value} type="button" aria-pressed={value === h} onClick={() => setH(value)}>{value}개월 뒤</button>)}
         </div>
-        <p className="note" style={{ margin: 0 }}>결정월 {month(data.decision_month)} · 마지막 지수 {month(data.base_period)} → {month(summary?.target_period)}</p>
+        <p className="note" style={{ margin: 0 }}>{month(data.base_period)} 지수 기준 → {month(summary?.target_period)} 예측</p>
       </div>
 
       {summary && (
@@ -329,9 +329,9 @@ function Body({ data, region, select, h, setH }: { data: ResearchForecast; regio
           <h2 id="research-map-title">지역별 {h}개월 예측 변화</h2>
           <p className="card-sub">{month(data.base_period)} → {month(summary?.target_period)} · 지도나 순위에서 지역을 누르면 오른쪽이 바뀝니다 · ▲▼는 경보</p>
           <div style={{ marginTop: 10 }}>
-            <SidoMap values={values} colorOf={scale.colorOf} format={format} caption={`연구 모형 ${h}개월 예측 변화`} selected={item.region} onSelect={select} legend={scale.legend}
-                     label={`17개 시도 아파트 월세 ${h}개월 예측 변화 지도(연구 모형). 값은 아래 표에 있습니다.`} />
-            <RankList values={values} colorOf={scale.colorOf} format={format} selected={item.region} onSelect={select} label={`연구 모형 ${h}개월 예측 변화 순위`} />
+            <SidoMap values={values} colorOf={scale.colorOf} format={format} caption={`${h}개월 예측 변화`} selected={item.region} onSelect={select} legend={scale.legend}
+                     label={`17개 시도 아파트 월세 ${h}개월 예측 변화 지도. 값은 아래 표에 있습니다.`} />
+            <RankList values={values} colorOf={scale.colorOf} format={format} selected={item.region} onSelect={select} label={`${h}개월 예측 변화 순위`} />
           </div>
           {summary && summary.withheld.length > 0 && <p className="chart-note">{h}개월 예측을 공개하지 않는 지역: {summary.withheld.join(', ')} (지도에서 빈 칸)</p>}
         </section>
@@ -377,19 +377,21 @@ function Body({ data, region, select, h, setH }: { data: ResearchForecast; regio
         <p className="chart-note">변화는 {month(data.base_period)} 지수 대비 예측 변화율이고, ▲▼는 급등·급락 확률이 50% 이상인 경보입니다. 지수는 한국부동산원 {data.label}입니다.</p>
       </section>
 
-      <TrackRecord data={data} />
-      <ModelInfo data={data} />
+      <details className="card fold-card">
+        <summary>예측 방법과 지난 성적</summary>
+        <TrackRecord data={data} />
+        <ModelInfo data={data} />
+      </details>
 
       <section className="card prose" aria-labelledby="research-rule-title">
         <h2 id="research-rule-title">읽는 법</h2>
         <ul>
-          <li><b>연구 모형의 결과입니다.</b> 확정된 전망이 아니며, AI(언어 모델)가 만든 숫자도 아닙니다.</li>
-          <li><b>사고팔 시점은 추천하지 않습니다.</b> 판단에 쓸 지표와 그 지표의 지난 성적만 보여 드립니다.</li>
-          {data.notes.filter((note) => !note.startsWith('연구 모형의 결과')).map((note) => <li key={note}>{note}</li>)}
+          <li><b>확정된 전망이 아닙니다.</b> 80% 범위는 실제 값이 들어갈 가능성이 높은 구간입니다.</li>
+          <li><b>사고팔 시점은 추천하지 않습니다.</b></li>
+          <li>변화율은 마지막으로 공표된 달의 지수 대비 3·6개월 뒤 지수의 변화(%)입니다.</li>
         </ul>
         <p className="stamp">
-          <span>지표 패널 <b>{kstText(data.source.bundle_generated)}</b></span>
-          <span>계산 <b>{kstText(data.generated_at)}</b> (한국 시간)</span>
+          <span>예측 갱신 <b>{kstText(data.generated_at)}</b></span>
         </p>
       </section>
     </>
@@ -400,11 +402,11 @@ export function ResearchForecastView({ region, select, h, setH }: { region: stri
   const research = useApi('forecast-research', () => fetchResearchForecast())
   return (
     <>
-      {research.status === 'loading' && <div className="card"><Loading label="연구 모형 결과를 불러오고 있습니다…" lines={5} /></div>}
+      {research.status === 'loading' && <div className="card"><Loading label="예측을 불러오고 있습니다…" lines={5} /></div>}
       {research.status === 'error' && <div className="card"><ErrorBox message={research.message ?? ''} onRetry={research.reload} /></div>}
-      {research.status === 'empty' && <div className="card"><Empty message="연구 모형의 첫 결과가 아직 올라오지 않았습니다. 매일 오전 10시 30분(한국 시간)에 지표가 바뀌었는지 확인해 계산합니다." /></div>}
+      {research.status === 'empty' && <div className="card"><Empty message="예측 결과가 아직 없습니다." /></div>}
       {research.data && (research.data.regions.length ? <Body data={research.data} region={region} select={select} h={h} setH={setH} />
-        : <div className="card"><Empty message="연구 모형 결과에 지역이 없습니다." /></div>)}
+        : <div className="card"><Empty message="예측 결과에 지역이 없습니다." /></div>)}
     </>
   )
 }

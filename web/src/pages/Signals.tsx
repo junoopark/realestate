@@ -23,11 +23,10 @@ function Brief({ brief }: { brief: Loaded<SignalsBrief> }) {
       <div className="brief-head">
         <div>
           <h2 id="brief-title">이달의 특이점 요약</h2>
-          <p className="card-sub">가장 크게 벗어난 사실만 AI에 보내 세 문장으로 묶었습니다. 문장 속 숫자는 사실 목록과 대조했습니다.</p>
         </div>
-        {data && (data.source === 'llm' ? <span className="chip chip-ok">AI 작성 · 숫자 검증 통과{data.attempts > 1 ? ' (한 번 다시 씀)' : ''}</span> : <span className="chip chip-warn">규칙으로 만든 문장</span>)}
+        {data?.source === 'llm' && <span className="chip chip-plain">AI 작성</span>}
       </div>
-      {brief.status === 'loading' && <Loading label="AI가 요약을 쓰고 있습니다. 숫자를 대조한 뒤 보여 드립니다…" />}
+      {brief.status === 'loading' && <Loading label="요약을 정리하고 있습니다…" />}
       {brief.status === 'error' && <ErrorBox message={brief.message ?? ''} onRetry={brief.reload} />}
       {data && (
         <>
@@ -148,13 +147,13 @@ export function Signals() {
       </div>
       <SubNav of="data" />
       <div className="wrap section stack">
-        {signals.status === 'loading' && <div className="card"><Loading label="17개 시도 × 17개 지표를 지난 값들과 견주고 있습니다…" lines={6} /></div>}
+        {signals.status === 'loading' && <div className="card"><Loading label="특이점을 찾고 있습니다…" lines={6} /></div>}
         {signals.status === 'error' && <div className="card"><ErrorBox message={signals.message ?? ''} onRetry={signals.reload} /></div>}
         {data && (
           <>
             <div className="tiles" style={{ marginTop: 0 }}>
-              <div className="tile"><div className="tile-label">평소 범위 밖</div><div className="tile-value">{data.counts.total}건</div><div className="tile-sub">17개 시도 × 지표 {data.indicators.length}개 가운데{data.baseline ? ` · 지난 ${data.baseline.months}개월은 달마다 평균 ${data.baseline.mean}건 (${data.baseline.low}~${data.baseline.high}건)` : ''}</div></div>
-              <div className="tile"><div className="tile-label">크게 벗어남</div><div className="tile-value">{data.counts.strong}건</div><div className="tile-sub">흩어진 정도의 3배 이상</div></div>
+              <div className="tile"><div className="tile-label">평소 범위 밖</div><div className="tile-value">{data.counts.total}건</div><div className="tile-sub">17개 시도 × 지표 {data.indicators.length}개{data.baseline ? ` · 지난 ${data.baseline.months}개월 평균 ${data.baseline.mean}건` : ''}</div></div>
+              <div className="tile"><div className="tile-label">크게 벗어남</div><div className="tile-value">{data.counts.strong}건</div><div className="tile-sub">평소와 특히 크게 다른 값</div></div>
               <div className="tile"><div className="tile-label">가장 많은 지역</div><div className="tile-value">{busiest && busiest[1] > 0 ? `${busiest[0]} ${busiest[1]}건` : '없음'}</div><div className="tile-sub">지역별 건수는 아래 열지도에서</div></div>
               <div className="tile"><div className="tile-label">전국 공통 지표</div><div className="tile-value">{data.national.length ? `${data.national.length}건` : '평소 범위 안'}</div><div className="tile-sub">기준금리 · 대출금리 · 가계대출 · 물가</div></div>
             </div>
@@ -194,11 +193,11 @@ export function Signals() {
                 </>
               )}
             </section>
-            <section className="card prose">
-              <h2>어떻게 재나</h2>
+            <details className="card fold-card prose">
+              <summary>판정 기준</summary>
               <ul>{data.method.map((line) => <li key={line}>{line}</li>)}</ul>
-              <p className="stamp"><span>지표를 기관에서 받은 시각 <b>{kstText(data.data_fetched_at)}</b> (한국 시간)</span><span>자료 한국부동산원 · 통계청 · 국토교통부 · 국토연구원 · 한국은행</span></p>
-            </section>
+            </details>
+            <p className="stamp"><span>지표 갱신 <b>{kstText(data.data_fetched_at)}</b></span><span>자료 한국부동산원 · 통계청 · 국토교통부 · 국토연구원 · 한국은행</span></p>
           </>
         )}
       </div>
