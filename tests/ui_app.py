@@ -18,7 +18,7 @@ from playwright.sync_api import expect, sync_playwright
 
 BASE = (sys.argv[1] if len(sys.argv) > 1 else os.getenv("KHMI_UI_BASE", "http://127.0.0.1:5173")).rstrip("/")
 OUT = Path(__file__).resolve().parents[1] / "tmp" / "ui"
-ROUTES = ["/", "/region", "/region/compare", "/region/report", "/forecast", "/forecast?model=research", "/signals", "/policy", "/policy/news", "/policy/history", "/policy/zones",
+ROUTES = ["/", "/region", "/region/compare", "/region/report", "/forecast", "/forecast?h=6", "/signals", "/policy", "/policy/news", "/policy/history", "/policy/zones",
           "/dashboard", "/dashboard/rental", "/ask", "/about", "/about/notes", "/learn", "/usage"]
 SLOW = 40_000   # 지표 묶음을 처음 받을 때는 오래 걸릴 수 있다
 
@@ -129,17 +129,13 @@ def region_flow(page):
     assert rows.first.locator("th").inner_text() != first
     rows.first.locator("input[type=checkbox]").check()
     expect(page.get_by_role("heading", name="고른 지역 1곳")).to_be_visible()
-    page.goto(BASE + "/forecast")
-    expect(page.locator("section[aria-labelledby='all-title'] tbody tr")).to_have_count(17, timeout=SLOW)
-    expect(page.get_by_text("경보는 예측값이 기준을 넘는지만 본 것입니다")).to_be_visible()   # 경보의 과거 성적을 경보 아래에 둔다
-    model = page.locator("section[aria-labelledby='model-title'], [aria-labelledby='model-title']").first
-    expect(model.locator(".steps > li")).to_have_count(6)                                 # 예측 모델을 만든 여섯 단계
-    expect(model.locator(".walk")).to_be_visible()                                        # 이번 예측을 숫자로 따라가 본 것
-    page.goto(BASE + "/forecast?model=research")                                          # 연구 모형(3·6개월): 올라온 결과가 있으면 표, 없으면 '아직 없음'
+    page.goto(BASE + "/forecast")                                                         # 연구 모형(3·6개월): 올라온 결과가 있으면 표, 없으면 '아직 없음'
+    expect(page.get_by_role("button", name="서비스 모형 · 3개월")).to_have_count(0)        # 서비스 모형은 화면에서 내렸다
     table = page.locator("section[aria-labelledby='research-all-title'] tbody tr")
     expect(table.first.or_(page.get_by_text("연구 모형의 첫 결과가 아직 올라오지 않았습니다"))).to_be_visible(timeout=SLOW)
     if table.count():
         expect(table).to_have_count(17)
+        expect(page.locator("section[aria-labelledby='research-model-title'] .steps > li")).to_have_count(5)   # 연구 모형을 계산하는 다섯 단계
         page.get_by_role("button", name="6개월 뒤").click()
         expect(page.get_by_role("heading", name="지역별 6개월 예측 변화")).to_be_visible()
         assert "h=6" in page.url

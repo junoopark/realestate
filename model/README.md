@@ -7,7 +7,7 @@
 **지금 단계: 이식 완료(1~6단계, 2026-12-07)** — 패널로 연구와 같은 모형 입력표(17개 시도 × 결정월, 타깃 8열 + 설명변수 47열)를 만들고,
 연구와 같은 방법으로 백테스트와 최신 결정월의 3·6개월 예측을 내 결과 파일(JSON·CSV)로 쓴다.
 GitHub Actions(`model-forecast.yml`)가 매일 돌려 입력표가 바뀐 날만 학습하고, 결과를 서비스 API(`/ai/forecast/research*`)에 올린다.
-화면은 예측 지표 › 연구 모형(`/forecast?model=research`, `web/src/pages/ForecastResearch.tsx`)이다.
+화면은 예측 지표(`/forecast`, `web/src/pages/ForecastResearch.tsx`)이고, 2026-12-07부터 홈 · 지역별 동향 · 지역 비교 · 보고서 · 묻기의 예측도 모두 이 결과다.
 사이트 소개(About)의 '어떤 자료를 쓰나 › 예측은 어떻게 계산하나'와 '만든 사람과 주소'에 원 연구를 밝힌다.
 
 ## 실행

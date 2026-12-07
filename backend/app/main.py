@@ -33,15 +33,16 @@ async def lifespan(app):
     except Exception:
         logging.getLogger(__name__).error("RAG store unavailable; /ai/ask will answer 503.")
     if os.getenv("AI_WARMUP", "").strip() == "1":
-        # 시장 훑어보기와 예측은 처음 계산할 때 지표 묶음(약 1MB)을 받느라 몇 초가 걸린다. 서버가 깨어날 때 미리 해 두면
+        # 시장 훑어보기는 처음 계산할 때 지표 묶음(약 1MB)을 받느라 몇 초가 걸린다. 서버가 깨어날 때 미리 해 두면
         # 첫 방문자가 기다리지 않는다. 실패해도 서버는 그대로 뜨고, 요청이 오면 그때 다시 계산한다.
         threading.Thread(target=_warm_up, name="ai-warmup", daemon=True).start()
     yield
 
 
 def _warm_up():
-    from app.services import forecast as forecast_service, market_scan
-    for work in (market_scan.load_scan, forecast_service.get_forecast):
+    # 예측 화면은 연구 모형 결과(DB)를 읽으므로 서비스 모형(/ai/forecast)은 미리 계산하지 않는다(요청이 오면 그때 계산).
+    from app.services import market_scan
+    for work in (market_scan.load_scan,):
         try:
             work()
         except Exception:

@@ -180,52 +180,6 @@ export const askQuestion = (question: string, signal?: AbortSignal) =>
     throw error
   })
 
-// ── /ai/forecast (예측 지표) ──────────────────────────────────────────────
-
-export type ForecastRegion = {
-  region: string
-  published: boolean
-  reason: string | null
-  /** 자료가 없으면 null. */
-  now: number | null
-  point: number | null
-  change_pct: number | null
-  lo: number | null
-  hi: number | null
-  confidence: string | null
-  alert: 'up' | 'mid' | 'down' | null
-  /** 예측 변화율을 월평균으로 읽은 한 낱말 (동향 평가와 같은 눈금). */
-  word?: string | null
-  path: { period: string; point: number | null; lo: number | null; hi: number | null }[]
-  history: { periods: string[]; values: (number | null)[] }
-  backtest: { mae: number | null; baseline_mae: number | null; skill: number | null; coverage80: number | null; n: number }
-  context: { label: string; value: string; period: string }[]
-}
-export type Forecast = {
-  target: string
-  label: string
-  unit: string
-  horizon: number
-  base_period: string
-  target_period: string
-  model: {
-    name: string
-    spec: string
-    features: string[]
-    baseline: string
-    validation: { from: string | null; to: string | null; mae: number; baseline_mae: number }
-    test: { from: string | null; to: string | null; mae: number; baseline_mae: number; skill: number; coverage80: number | null; n: number }
-    candidates: { name: string; spec: string; validation_mae: number }[]
-  }
-  rules: { publish: string; alert_up: number; alert_down: number; confidence: string }
-  regions: ForecastRegion[]
-  summary: { published: number; withheld: string[]; up: string[]; down: string[] }
-  data_fetched_at: string | null
-  generated_at: string
-  notes: string[]
-}
-export const fetchForecast = () => cachedJson<Forecast>('/ai/forecast', {}, 10 * 60_000, 60_000)
-
 // ── /ai/forecast/research (연구 모형 3·6개월 전망) ─────────────────────────
 // GitHub Actions 가 연구 모형(model/)으로 계산해 올린 결과를 서버가 그대로 내준다. 화면은 계산하지 않는다.
 // 서버가 '올린 그대로'(없던 칸은 빼고) 돌려주므로 선택 항목은 ? 로 둔다.
@@ -429,7 +383,8 @@ export type Report = {
     recent: { title: string; date: string; agency: string; url: string }[]
   }
   cautions: ReportCaution[]
-  forecast: ForecastRegion | null
+  /** 연구 모형의 이 지역 3·6개월 예측(/ai/forecast/research 의 지역 항목). 결과가 없으면 null. */
+  forecast: ResearchRegion | null
   facts: Fact[]
   sources: RegionSource[]
   notes: string[]

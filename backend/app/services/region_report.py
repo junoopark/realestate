@@ -2,7 +2,7 @@
 
 - 지역 상황: market_scan 이 계산한 지표의 현재 값, 1년 변화, 17개 시도 중 순위, 평소 범위를 벗어났는지
 - 정책 현황: 규제지역 상태(zones), 정책 기조와 주요 대책(policy-ledger), 최근 공식 발표(policies)
-- 주의할 점: 규칙으로 고른다 — 평소 범위를 벗어난 지표, 규제지역, 예측 경보, 최근 대책의 체크포인트, 자료의 한계
+- 주의할 점: 규칙으로 고른다 — 평소 범위를 벗어난 지표, 규제지역, 예측 경보(연구 모형 3·6개월), 최근 대책의 체크포인트, 자료의 한계
 - 요약: 사실 목록만 보내 LLM 이 3~4문장을 쓰고, 지역 브리핑과 같은 검사(region_brief.check)를 통과해야 나간다
 
 숫자와 주의 항목은 모두 코드가 만든다. LLM 은 요약 문장만 쓰며, 전망과 권유는 쓰지 않는다.
@@ -13,7 +13,7 @@ import logging
 import time
 from datetime import datetime, timezone
 
-from app.services import forecast, llm, market_scan, region_brief
+from app.services import llm, market_scan, region_brief, research_forecast
 from app.services.content_store import get_content, read_seed
 from app.services.market_scan import BY_KEY, is_signal, show_base, show_change
 from app.services.policy_context import applies as _applies, content as _content, zone_status  # 지역 브리핑과 같은 판단을 쓴다
@@ -133,20 +133,39 @@ def _facts(region: str, cells: dict, zone: dict) -> list[dict]:
     return facts
 
 
-def _cautions(region: str, cells: dict, zone: dict, policies: list[dict], prediction: dict | None, facts: list[dict]) -> list[dict]:
+def _prediction_cautions(region: str, prediction: dict | None, thresholds: dict) -> list[dict]:
+    """연구 모형(3·6개월)의 경보와 비공개를 주의 항목으로. 경보가 난 기간들은 한 항목에 모은다. 숫자는 연구 모형 결과 그대로다."""
+    if not prediction:
+        return []
+    horizons = prediction.get("horizons") or []
+    shown = [entry for entry in horizons if entry.get("published")]
+    if not shown:
+        reason = next((entry.get("reason") for entry in horizons if entry.get("reason")), None)
+        return [{"level": "확인", "title": "월세 예측을 공개하지 않는 지역", "text": reason or "지난 성적이 직전 값 유지보다 낫지 않았습니다.", "facts": [], "to": "/forecast"}]
+    alerts = [entry for entry in shown if entry.get("alert") in ("up", "down")]
+    if not alerts:
+        return []
+    texts = []
+    for entry in alerts:
+        up = entry["alert"] == "up"
+        edge = thresholds.get("up" if up else "down", 1 if up else -1)
+        chance = entry.get("p_up" if up else "p_down")
+        odds = f"{chance:.0%}" if chance is not None else "50% 이상"
+        texts.append(f"연구 모형은 {entry['h']}개월 뒤({_ym(entry['target_period'])}) 월세통합가격지수가 {edge:+g}% {'이상 오를' if up else '이하로 내릴'} 확률을 "
+                     f"{odds}로 계산했습니다(예측 {entry['point']:.1f}, 80% 범위 {entry['lo']:.1f}~{entry['hi']:.1f}).")
+    words = " · ".join(f"{entry['h']}개월 {'급등' if entry['alert'] == 'up' else '급락'} 경보" for entry in alerts)
+    return [{"level": "주의", "title": f"월세 예측 경보: {words}", "text": " ".join(texts) + " 모델 결과이며 확정된 전망이 아닙니다.",
+             "facts": [], "to": f"/forecast?region={region}"}]
+
+
+def _cautions(region: str, cells: dict, zone: dict, policies: list[dict], prediction: dict | None, facts: list[dict], thresholds: dict | None = None) -> list[dict]:
     items = []
     flagged = sorted((cell for cell in cells.values() if is_signal(cell)), key=lambda cell: -abs(cell["z"]))
     for cell in flagged[:4]:
         strong = abs(cell["z"]) >= market_scan.STRONG
         items.append({"level": "주의" if strong else "확인", "title": f"{cell['spec'].label}: 평소 범위 밖", "text": market_scan._sentence(cell),
                       "facts": [], "to": "/signals"})
-    if prediction and prediction.get("published") and prediction.get("alert") in ("up", "down"):
-        word = "급등 경계" if prediction["alert"] == "up" else "급락 경계"
-        items.append({"level": "주의", "title": f"월세 예측 경보: {word}",
-                      "text": f"예측 모델은 3개월 뒤 월세통합가격지수를 {prediction['point']:.1f}(80% 범위 {prediction['lo']:.1f}~{prediction['hi']:.1f})로 계산했습니다. "
-                              "모델 결과이며 확정된 전망이 아닙니다.", "facts": [], "to": f"/forecast?region={region}"})
-    elif prediction and not prediction.get("published"):
-        items.append({"level": "확인", "title": "월세 예측을 공개하지 않는 지역", "text": prediction.get("reason") or "검증을 통과하지 못했습니다.", "facts": [], "to": "/forecast"})
+    items.extend(_prediction_cautions(region, prediction, thresholds or {}))
     if zone["share"]:
         names = ", ".join(item["name"] for item in zone["items"][:8]) + (" 등" if len(zone["items"]) > 8 else "")
         items.append({"level": "확인", "title": "규제지역이 있는 지역",
@@ -222,16 +241,21 @@ def report(region: str, *, use_llm: bool = True) -> dict:
     zones = _content("zones")
     zone = zone_status(region, zones)
     policy = _policy_section(region, zone, zones)
+    # 예측은 연구 모형(GitHub Actions 가 올린 3·6개월 결과)에서 가져온다. 결과가 없거나 읽지 못해도 보고서는 낸다.
+    prediction, thresholds = None, {}
     try:
-        prediction = next((item for item in forecast.get_forecast()["regions"] if item["region"] == region), None)
+        research = research_forecast.active_result()
+        prediction = next((item for item in research["regions"] if item["region"] == region), None)
+        thresholds = (research.get("model") or {}).get("event_threshold_pct") or {}
+    except research_forecast.NoRun:
+        pass
     except Exception:
         logger.warning("보고서에 예측을 싣지 못했습니다: %s", region)
-        prediction = None
     facts = _facts(region, cells, zone)
     summary = _summary(region, facts, use_llm)
     out = {
         "region": region, "period": cells.get("rent_yoy", cells.get("sale_yoy"))["period"], "summary": summary, "groups": _groups(cells), "policy": policy,
-        "cautions": _cautions(region, cells, zone, policy["policies"], prediction, facts), "forecast": prediction,
+        "cautions": _cautions(region, cells, zone, policy["policies"], prediction, facts, thresholds), "forecast": prediction,
         "facts": [{"id": fact["id"], "text": fact["text"]} for fact in facts], "sources": result["sources"],
         "notes": ["순위는 1년 변화(가격지수·거래량·인허가·준공·세대수) 또는 현재 수준(그 밖의 지표)이 큰 순서입니다. 크다고 좋다는 뜻은 아닙니다.",
                   "‘평소 범위 밖’은 그 지역·그 지표의 2016년 이후 값들과 견준 것입니다.",

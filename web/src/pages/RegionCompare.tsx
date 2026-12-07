@@ -4,8 +4,9 @@ import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { SubNav } from '../components/Layout'
 import { ErrorBox, Loading } from '../components/States'
-import { fetchForecast, fetchRegionsTable, fetchZones, isSido, type RegionsTable, type TableColumn } from '../lib/api'
+import { fetchRegionsTable, fetchResearchForecast, fetchZones, isSido, type RegionsTable, type TableColumn } from '../lib/api'
 import { periodLabel, signed } from '../lib/format'
+import { RESEARCH_HORIZONS, alertMark, horizonOf } from '../lib/research'
 import { useApi } from '../lib/useApi'
 
 type Extra = { key: string; label: string; note: string; period: string | null; values: Record<string, number | null>; display: Record<string, string> }
@@ -80,7 +81,7 @@ function Table({ table, extras, columns, picked, toggle }: { table: RegionsTable
 export function RegionCompare() {
   const [params, setParams] = useSearchParams()
   const table = useApi('regions-table', () => fetchRegionsTable())
-  const forecast = useApi('forecast', () => fetchForecast())
+  const research = useApi('forecast-research', () => fetchResearchForecast())
   const zones = useApi('zones', () => fetchZones())
   const view = table.data?.views.find((item) => item.id === params.get('view')) ?? table.data?.views[0]
   // 고른 지역은 화면의 상태로 두고 주소에도 적는다. 주소만 보고 그리면 체크 표시가 한 박자 늦게 바뀐다(주소 갱신이 비동기라서).
@@ -94,13 +95,18 @@ export function RegionCompare() {
 
   // 예측과 규제지역은 다른 자료에서 온다. 받지 못해도 표는 그대로 보여 준다.
   const extras: Extra[] = []
-  if (forecast.data && view?.id === 'rent') {
-    extras.push({
-      key: 'forecast', label: '월세 3개월 예측', period: forecast.data.target_period,
-      note: `예측 모델이 계산한 ${periodLabel(forecast.data.target_period, true)}까지의 월세지수 변화. 검증을 통과하지 못한 지역은 비워 둡니다.`,
-      values: Object.fromEntries(forecast.data.regions.map((item) => [item.region, item.published ? item.change_pct : null])),
-      display: Object.fromEntries(forecast.data.regions.map((item) => [item.region, item.published ? `${signed(item.change_pct)}${item.alert === 'up' ? ' ▲' : item.alert === 'down' ? ' ▼' : ''}` : '미공개'])),
-    })
+  const data = research.data
+  if (data && view?.id === 'rent') {
+    for (const h of RESEARCH_HORIZONS) {
+      const target = data.summary[String(h)]?.target_period ?? null
+      const entries = data.regions.map((item) => [item.region, horizonOf(item, h)] as const)
+      extras.push({
+        key: `forecast${h}`, label: `월세 ${h}개월 예측`, period: target,
+        note: `연구 모형이 계산한 ${target ? periodLabel(target, true) : `${h}개월 뒤`}까지의 월세지수 변화(▲▼ 급등·급락 경보). 지난 성적이 직전 값 유지보다 나쁜 지역은 '미공개'로 둡니다.`,
+        values: Object.fromEntries(entries.map(([region, entry]) => [region, entry?.published ? (entry.change_pct ?? null) : null])),
+        display: Object.fromEntries(entries.map(([region, entry]) => [region, entry?.published ? `${signed(entry.change_pct)}${alertMark(entry.alert)}` : '미공개'])),
+      })
+    }
   }
   if (zones.data && view?.id !== 'supply') {
     const shares = zones.data.shares.series

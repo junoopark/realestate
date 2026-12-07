@@ -9,7 +9,7 @@ import zlib
 import pytest
 from fastapi.testclient import TestClient
 
-from app.services import ask, llm, rag_corpus, rag_index, rag_store, region_brief
+from app.services import ask, llm, rag_corpus, rag_index, rag_store, region_brief, research_forecast
 from app.services.content_store import read_seed
 
 DIM = 768
@@ -50,7 +50,7 @@ def isolated(monkeypatch):
     monkeypatch.setattr(llm, "embed", fake_embed)
     monkeypatch.setattr(llm, "ask_json", lambda *a, **k: pytest.fail("LLM must not be called here"))
     monkeypatch.setattr(ask, "_indicator_source", lambda region: None)
-    monkeypatch.setattr(ask.forecast, "get_forecast", lambda: pytest.fail("network must not be used"))
+    monkeypatch.setattr(research_forecast, "active_result", lambda: pytest.fail("database must not be used"))
     monkeypatch.setattr(ask, "_forecast_source", lambda region: None)
     monkeypatch.setattr(ask, "MIN_SCORE", 0.3)   # 가짜 임베딩의 유사도 범위에 맞춘 문턱
     ask._answers.clear()
@@ -248,25 +248,38 @@ def test_forecast_questions_show_the_model_result_not_a_model_written_outlook(lo
     monkeypatch.setattr(llm, "embed", lambda *a, **k: pytest.fail("no retrieval for these questions"))
     monkeypatch.setattr(ask, "_indicator_source", lambda region: dict(INDICATOR))
     monkeypatch.setattr(ask, "_forecast_source", REAL_FORECAST_SOURCE)
-    result = {"base_period": "2026-10", "target_period": "2027-01", "regions": [
-        {"region": "서울", "published": True, "reason": None, "now": 103.9, "point": 106.0, "change_pct": 2.0, "lo": 105.7, "hi": 106.8},
-        {"region": "세종", "published": False, "reason": "검증 기간에 직전 값 유지보다 오차가 작지 않았습니다.", "now": 101.5, "point": None, "change_pct": None, "lo": None, "hi": None}]}
-    monkeypatch.setattr(ask.forecast, "get_forecast", lambda: result)
+    reason = "백테스트 E2 오차가 직전 값 유지보다 작지 않습니다."
+    result = {"base_period": "2026-10", "regions": [
+        {"region": "서울", "now": 103.9, "horizons": [
+            {"h": 3, "target_period": "2027-01", "published": True, "point": 106.0, "change_pct": 2.0, "lo": 105.7, "hi": 106.8},
+            {"h": 6, "target_period": "2027-04", "published": True, "point": 107.5, "change_pct": 3.5, "lo": 106.0, "hi": 109.1}]},
+        {"region": "세종", "now": 101.5, "horizons": [
+            {"h": 3, "target_period": "2027-01", "published": False, "reason": reason, "point": None, "change_pct": None, "lo": None, "hi": None},
+            {"h": 6, "target_period": "2027-04", "published": False, "reason": reason}]},
+        {"region": "대전", "now": 99.0, "horizons": [
+            {"h": 3, "target_period": "2027-01", "published": True, "point": 99.0, "change_pct": 0.01, "lo": 98.5, "hi": 99.6},
+            {"h": 6, "target_period": "2027-04", "published": False, "reason": reason}]}]}
+    monkeypatch.setattr(research_forecast, "active_result", lambda: result)
     seoul = ask.answer("서울 월세 앞으로 오를까?")
     assert seoul["kind"] == "forecast" and seoul["attempts"] == 0 and [source["kind"] for source in seoul["sources"]] == ["indicator", "forecast"]
     assert seoul["sentences"][0] == {"text": INDICATOR["sentences"][0]["text"], "sources": [1]}
-    assert seoul["sentences"][1] == {"text": "예측 모델이 계산한 서울 월세통합가격지수의 2027년 1월 값은 106.0이고, 80% 범위는 105.7~106.8입니다.", "sources": [2]}
-    assert "+2.0%" in seoul["sentences"][2]["text"] and "확정된 전망이 아닙니다" in seoul["sentences"][2]["text"]
+    assert seoul["sentences"][1] == {"text": "연구 모형이 계산한 서울 월세통합가격지수의 3개월 뒤(2027년 1월) 값은 106.0이고, 80% 범위는 105.7~106.8입니다.", "sources": [2]}
+    assert seoul["sentences"][2]["text"].startswith("연구 모형이 계산한 서울 월세통합가격지수의 6개월 뒤(2027년 4월) 값은 107.5이고")
+    assert seoul["sentences"][3]["text"] == "2026년 10월 값(103.9)과 견준 변화율은 3개월 뒤 +2.0%, 6개월 뒤 +3.5%입니다. 모델 결과이며 확정된 전망이 아닙니다."
+    assert seoul["sources"][1]["title"] == "서울 아파트 월세 3·6개월 예측 (연구 모형 결과)"
     assert seoul["sources"][1]["link"] == "/forecast?region=서울" and all(source["cited"] for source in seoul["sources"])
     assert {"label": "예측 지표 보기", "to": "/forecast?region=서울"} in seoul["links"]
     sejong = ask.answer("세종 월세 전망 알려줘")
-    assert sejong["sentences"][-1]["text"] == "세종의 월세 예측은 공개하지 않습니다. 검증 기간에 직전 값 유지보다 오차가 작지 않았습니다."
-    # 예측을 받지 못하면 그 근거만 빠지고, 지금까지의 숫자는 그대로 보여 준다.
-    def down():
-        raise ask.forecast.UpstreamError("지표 API")
-    monkeypatch.setattr(ask.forecast, "get_forecast", down)
-    ask._answers.clear()
-    assert [source["kind"] for source in ask.answer("서울 월세 앞으로 오를까?")["sources"]] == ["indicator"]
+    assert sejong["sentences"][-1]["text"] == f"세종의 월세 예측은 공개하지 않습니다. {reason}"
+    daejeon = [sentence["text"] for sentence in ask.answer("대전 월세 전망 알려줘")["sentences"]]
+    assert "변화율은 3개월 뒤 0.0%입니다." in daejeon[2] and daejeon[3] == f"6개월 예측은 공개하지 않습니다. {reason}"
+    # 예측을 받지 못하거나 아직 올라온 결과가 없으면 그 근거만 빠지고, 지금까지의 숫자는 그대로 보여 준다.
+    for error in (RuntimeError("DB"), research_forecast.NoRun()):
+        def down(error=error):
+            raise error
+        monkeypatch.setattr(research_forecast, "active_result", down)
+        ask._answers.clear()
+        assert [source["kind"] for source in ask.answer("서울 월세 앞으로 오를까?")["sources"]] == ["indicator"]
 
 
 def test_region_and_market_words_add_indicator_facts_as_a_source(indexed, monkeypatch):

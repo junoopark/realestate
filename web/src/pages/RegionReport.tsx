@@ -7,6 +7,7 @@ import { SubNav } from '../components/Layout'
 import { ErrorBox, Loading } from '../components/States'
 import { SIDO, fetchReport, fetchReportFacts, isSido, type Report } from '../lib/api'
 import { dateDots, kstText, periodLabel, signed } from '../lib/format'
+import { publishedOf } from '../lib/research'
 import { useApi } from '../lib/useApi'
 
 const KIND_CHIP: Record<string, string> = { tight: 'chip-tight', ease: 'chip-ease', supply: 'chip-supply', protect: 'chip-protect' }
@@ -27,7 +28,11 @@ function toMarkdown(report: Report): string {
   report.policy.policies.forEach((policy) => lines.push(`| ${policy.date} | ${policy.name} | ${policy.direction} | ${policy.status} | ${policy.applies} | ${policy.checkpoint} |`))
   lines.push('', '## 3. 주의할 점', '')
   report.cautions.forEach((caution) => lines.push(`- **[${caution.level}] ${caution.title}** — ${caution.text}`))
-  if (report.forecast?.published) lines.push('', '## 참고: 월세 예측 (모델 결과)', '', `- 3개월 뒤 월세통합가격지수 ${report.forecast.point} (80% 범위 ${report.forecast.lo}~${report.forecast.hi}), 현재 ${report.forecast.now}. 확정된 전망이 아닙니다.`)
+  const shown = publishedOf(report.forecast)
+  if (shown.length) {
+    lines.push('', '## 참고: 월세 예측 (연구 모형 결과)', '')
+    shown.forEach((entry) => lines.push(`- ${entry.h}개월 뒤(${periodLabel(entry.target_period, true)}) 월세통합가격지수 ${entry.point} (${signed(entry.change_pct)}, 80% 범위 ${entry.lo}~${entry.hi}), 현재 ${report.forecast?.now ?? '–'}. 확정된 전망이 아닙니다.`))
+  }
   lines.push('', '## 근거와 출처', '')
   report.facts.forEach((fact) => lines.push(`- [${fact.id}] ${fact.text}`))
   lines.push('', ...report.notes.map((note) => `- ${note}`), '', `자료: ${[...new Set(report.sources.map((source) => source.source_name).filter(Boolean))].join(', ')}`)
@@ -172,13 +177,15 @@ function Body({ report, waiting }: { report: Report; waiting: boolean }) {
         </div>
       </section>
 
-      {report.forecast && (
+      {/* 배포 순서에 따라 잠시 예전 서버(서비스 모형 모양)의 응답이 올 수 있다: horizons 가 있을 때만 그린다. */}
+      {report.forecast?.horizons && (
         <section className="card report-section" aria-labelledby="fc-title">
-          <h2 id="fc-title">참고: 아파트 월세 3개월 예측</h2>
-          {report.forecast.published
-            ? <p className="prose" style={{ marginTop: 8 }}>예측 모델은 3개월 뒤 월세통합가격지수를 {report.forecast.point?.toFixed(1)}({signed(report.forecast.change_pct)}, 80% 범위 {report.forecast.lo?.toFixed(1)}~{report.forecast.hi?.toFixed(1)})로 계산했습니다. 신뢰도는 {report.forecast.confidence}입니다. 모델 결과이며 확정된 전망이 아닙니다.</p>
-            : <p className="prose" style={{ marginTop: 8 }}>이 지역은 예측을 공개하지 않습니다. {report.forecast.reason}</p>}
-          <p className="no-print" style={{ marginTop: 6 }}><Link to={`/forecast?region=${encodeURIComponent(report.region)}`} className="more">예측 지표에서 검증 결과 보기 →</Link></p>
+          <h2 id="fc-title">참고: 아파트 월세 3·6개월 예측</h2>
+          {report.forecast.horizons.map((entry) => (entry.published
+            ? <p key={entry.h} className="prose" style={{ marginTop: 8 }}>연구 모형은 {entry.h}개월 뒤({periodLabel(entry.target_period, true)}) 월세통합가격지수를 {entry.point?.toFixed(1)}({signed(entry.change_pct)}, 80% 범위 {entry.lo?.toFixed(1)}~{entry.hi?.toFixed(1)})로 계산했습니다. 급등(+1% 이상) 확률은 {entry.p_up == null ? '–' : `${Math.round(entry.p_up * 100)}%`}입니다.</p>
+            : <p key={entry.h} className="prose" style={{ marginTop: 8 }}>{entry.h}개월 예측은 공개하지 않습니다. {entry.reason}</p>))}
+          <p className="prose" style={{ marginTop: 8 }}>모델 결과이며 확정된 전망이 아닙니다.</p>
+          <p className="no-print" style={{ marginTop: 6 }}><Link to={`/forecast?region=${encodeURIComponent(report.region)}`} className="more">예측 지표에서 지난 성적 보기 →</Link></p>
         </section>
       )}
 

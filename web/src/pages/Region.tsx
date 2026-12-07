@@ -7,10 +7,11 @@ import { LineChart } from '../components/LineChart'
 import { RankList, SidoMap } from '../components/SidoMap'
 import { Empty, ErrorBox, Loading } from '../components/States'
 import {
-  SIDO, WINDOWS, fetchBundleVars, fetchForecast, fetchLedger, fetchRegionBrief, fetchRegionFacts, fetchRegionsTable, fetchZones, isSido,
-  type Forecast, type RegionBrief, type RegionFacts, type RegionsTable,
+  SIDO, WINDOWS, fetchBundleVars, fetchLedger, fetchRegionBrief, fetchRegionFacts, fetchRegionsTable, fetchResearchForecast, fetchZones, isSido,
+  type RegionBrief, type RegionFacts, type RegionsTable, type ResearchForecast,
 } from '../lib/api'
 import { periodLabel, signed } from '../lib/format'
+import { ALERT_LABEL, publishedOf, regionOf } from '../lib/research'
 import { divergingScale } from '../lib/scale'
 import { sliceYears, type Bundle } from '../lib/series'
 import { useApi, type Loaded } from '../lib/useApi'
@@ -101,39 +102,53 @@ function BriefCard({ facts, brief }: { facts: RegionFacts; brief: Loaded<RegionB
   )
 }
 
-/** 향후 3개월 전망: 예측 모델 결과만 옮긴다. 검증을 통과하지 못한 지역은 숫자 대신 그 사실을 보여 준다. */
-function ForecastCard({ region, forecast }: { region: string; forecast: Loaded<Forecast> }) {
-  const item = forecast.data?.regions.find((entry) => entry.region === region)
+/** 향후 3·6개월 전망: 연구 모형 결과만 옮긴다. 공개 기준을 넘지 못한 기간은 숫자 대신 그 사실을 보여 준다. */
+function ForecastCard({ region, research }: { region: string; research: Loaded<ResearchForecast> }) {
+  const item = regionOf(research.data, region)
+  const shown = publishedOf(item)
+  const percent = (value: number | null | undefined) => (value == null ? '–' : `${Math.round(value * 100)}%`)
   return (
     <section className="card" aria-labelledby="fc-title">
       <div className="card-head">
-        <h2 id="fc-title">향후 3개월 · 아파트 월세</h2>
-        {item?.published && item.alert && <span className={`chip ${item.alert === 'up' ? 'chip-tight' : item.alert === 'down' ? 'chip-ease' : 'chip-plain'}`}>{item.alert === 'up' ? '▲ 급등 경계' : item.alert === 'down' ? '▼ 급락 경계' : '보통'}</span>}
+        <h2 id="fc-title">향후 3·6개월 · 아파트 월세</h2>
+        <span className="row" style={{ gap: 4 }}>
+          {shown.filter((entry) => entry.alert === 'up' || entry.alert === 'down').map((entry) => (
+            <span key={entry.h} className={`chip ${ALERT_LABEL[entry.alert as 'up' | 'down'][1]}`}>{entry.h}개월 {ALERT_LABEL[entry.alert as 'up' | 'down'][0]}</span>
+          ))}
+        </span>
       </div>
-      <p className="card-sub">예측 모델 결과입니다. AI가 숫자를 만들지 않습니다.</p>
-      {forecast.status === 'loading' && <Loading label="예측 결과를 불러오고 있습니다…" lines={2} />}
-      {forecast.status === 'error' && <ErrorBox message={forecast.message ?? ''} onRetry={forecast.reload} />}
-      {forecast.data && !item && <Empty message="이 지역의 예측 자료가 없습니다." />}
-      {forecast.data && item && (item.published ? (
+      <p className="card-sub">연구 모형(DFMBA 10차) 결과입니다. AI가 숫자를 만들지 않습니다.</p>
+      {research.status === 'loading' && <Loading label="예측 결과를 불러오고 있습니다…" lines={2} />}
+      {research.status === 'error' && <ErrorBox message={research.message ?? ''} onRetry={research.reload} />}
+      {research.status === 'empty' && <Empty message="연구 모형의 결과가 아직 올라오지 않았습니다." />}
+      {research.data && !item && <Empty message="이 지역의 예측 자료가 없습니다." />}
+      {research.data && item && (shown.length ? (
         <>
           <div className="tiles">
-            <div className="tile">
-              <div className="tile-label">{monthLong(forecast.data.target_period)} 예측</div>
-              <div className="tile-value">{item.point?.toFixed(1)} <small style={{ fontSize: 14 }}>({signed(item.change_pct)})</small></div>
-              <div className="tile-sub">지금 {item.now?.toFixed(1) ?? '–'} · {monthLong(forecast.data.base_period)}</div>
-            </div>
-            <div className="tile">
-              <div className="tile-label">80% 범위 · 신뢰도</div>
-              <div className="tile-value">{item.lo?.toFixed(1)}~{item.hi?.toFixed(1)}</div>
-              <div className="tile-sub">신뢰도 {item.confidence} · 검증 오차 {item.backtest.mae?.toFixed(2)}%p (직전 값 유지 {item.backtest.baseline_mae?.toFixed(2)}%p)</div>
-            </div>
+            {item.horizons.map((entry) => (
+              <div key={entry.h} className="tile">
+                <div className="tile-label">{entry.h}개월 뒤 · {monthLong(entry.target_period)} 예측</div>
+                {entry.published ? (
+                  <>
+                    <div className="tile-value">{entry.point?.toFixed(1)} <small style={{ fontSize: 14 }}>({signed(entry.change_pct)})</small></div>
+                    <div className="tile-sub">80% 범위 {entry.lo?.toFixed(1)}~{entry.hi?.toFixed(1)} · 급등 확률 {percent(entry.p_up)}</div>
+                    <div className="tile-sub">지난 오차 {entry.backtest.mae?.toFixed(2)}%p (직전 값 유지 {entry.backtest.baseline_mae?.toFixed(2)}%p)</div>
+                  </>
+                ) : (
+                  <>
+                    <div className="tile-value">미공개</div>
+                    <div className="tile-sub">{entry.reason ?? '공개 기준을 넘지 못했습니다.'}</div>
+                  </>
+                )}
+              </div>
+            ))}
           </div>
-          <p className="brief-meta">모델 결과이며 확정된 전망이 아닙니다. 사고팔 시점은 추천하지 않습니다.</p>
+          <p className="brief-meta">지금 {item.now?.toFixed(1) ?? '–'} · {monthLong(research.data.base_period)}. 모델 결과이며 확정된 전망이 아닙니다. 사고팔 시점은 추천하지 않습니다.</p>
         </>
       ) : (
-        <p className="brief-note">이 지역은 예측을 공개하지 않습니다. {item.reason} 지금까지의 흐름만 아래 차트에서 보여 드립니다.</p>
+        <p className="brief-note">이 지역은 예측을 공개하지 않습니다. {item.horizons[0]?.reason ?? ''} 지금까지의 흐름만 아래 차트에서 보여 드립니다.</p>
       ))}
-      <p style={{ marginTop: 10 }}><Link to={`/forecast?region=${encodeURIComponent(region)}`} className="more">예측 지표에서 범위·검증 결과 보기 →</Link></p>
+      <p style={{ marginTop: 10 }}><Link to={`/forecast?region=${encodeURIComponent(region)}`} className="more">예측 지표에서 범위·지난 성적 보기 →</Link></p>
     </section>
   )
 }
@@ -248,7 +263,7 @@ export function Region() {
   const facts = useApi(`facts:${region}:${months}`, (signal) => fetchRegionFacts(region, months, signal))
   const brief = useApi(`brief:${region}:${months}`, (signal) => fetchRegionBrief(region, months, signal))
   const bundle = useApi('region-series', () => fetchBundleVars(['V001', 'V026', 'V002'], '2016-01'))
-  const forecast = useApi('forecast', () => fetchForecast())
+  const research = useApi('forecast-research', () => fetchResearchForecast())
   const table = useApi('regions-table', () => fetchRegionsTable())
 
   return (
@@ -289,7 +304,7 @@ export function Region() {
                 <BriefCard key={`${facts.data.region}:${facts.data.window_months}`} facts={facts.data} brief={brief} />
               </div>
             )}
-            <ForecastCard region={region} forecast={forecast} />
+            <ForecastCard region={region} research={research} />
           </div>
 
           <section className="card" aria-labelledby="table-title">

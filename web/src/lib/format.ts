@@ -56,6 +56,12 @@ export function periodLabel(period: string, long = false): string {
   return long ? `${period}년` : period
 }
 
+/** 월 기간(YYYY-MM)의 k개월 뒤: monthAfter('2026-10', 3) → '2027-01'. */
+export function monthAfter(period: string, k: number): string {
+  const ord = Number(period.slice(0, 4)) * 12 + Number(period.slice(5, 7)) - 1 + k
+  return `${Math.floor(ord / 12)}-${String((ord % 12) + 1).padStart(2, '0')}`
+}
+
 /** 한 해에 기간이 몇 번 있는지와, 그 단위로 센 순서 번호 (x축 눈금을 연 경계에 맞추는 데 쓴다). */
 export function periodOrdinal(period: string): { perYear: number; ord: number } {
   const year = Number(period.slice(0, 4))
