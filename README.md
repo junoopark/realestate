@@ -6,7 +6,7 @@
 
 KHMI AI는 흩어져 있는 주택시장 공공 통계와 정책 발표를 한곳에 모아, 먼저 분석해 보여 주고 물으면 근거를 붙여 답하는 서비스입니다. 전반기에 만든 KHMI(공공 통계 대시보드)에 지역별 동향, 시장 특이점, 예측 지표, 정책 기조와 대책, KHMI에게 묻기(AI 챗봇)를 더해 하나로 합쳤습니다.
 
-> **지금 상태 (2026-12-06):** 통합한 화면(`web/`)과 새 API가 운영 주소(www.khmi.kr)에서 동작합니다. 12월 6일에 API 서버를 Render 오리건(`realestate-roh-api-us`)으로 옮긴 뒤로 **운영에서도 AI 문장과 KHMI에게 묻기가 실제 모델로 동작합니다**(싱가포르 서버에서는 Gemini 가 지역을 이유로 호출을 거절했습니다). 남은 일은 [docs/통합-설계.md](docs/통합-설계.md)의 7절에 있습니다. 전반기 화면은 [/classic/](https://www.khmi.kr/classic/index.html)에서 볼 수 있습니다.
+> **지금 상태 (2026-12-07):** 통합한 화면(`web/`)과 새 API가 운영 주소(www.khmi.kr)에서 동작합니다. 12월 7일에 노경수 님의 연구 모형(DFMBA 10차)을 옮겨, 예측 지표에서 3·6개월 전망을 함께 봅니다(GitHub Actions 가 매일 계산, [model/](model/README.md)). 12월 6일에 API 서버를 Render 오리건(`realestate-roh-api-us`)으로 옮긴 뒤로 **운영에서도 AI 문장과 KHMI에게 묻기가 실제 모델로 동작합니다**(싱가포르 서버에서는 Gemini 가 지역을 이유로 호출을 거절했습니다). 남은 일은 [docs/통합-설계.md](docs/통합-설계.md)의 7절에 있습니다. 전반기 화면은 [/classic/](https://www.khmi.kr/classic/index.html)에서 볼 수 있습니다.
 
 ---
 
