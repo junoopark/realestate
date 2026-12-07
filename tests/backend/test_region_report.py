@@ -90,11 +90,11 @@ def test_cautions_come_from_rules(local_database):
     seoul = {item["title"]: item for item in rr.report("서울", use_llm=False)["cautions"]}
     assert seoul["월세지수 1년 변화: 평소 범위 밖"]["level"] == "주의" and "+10.0%" in seoul["월세지수 1년 변화: 평소 범위 밖"]["text"]
     alert = seoul["월세 예측 경보: 3개월 급등 경보"]["text"]                       # 6개월은 보통이라 항목에 넣지 않는다
-    assert "3개월 뒤(2027년 1월)" in alert and "+1% 이상 오를 확률을 78%로" in alert and "예측 106.0, 80% 범위 105.7~106.8" in alert
+    assert "3개월 뒤(2027년 1월)" in alert and "1% 이상 오를 확률은 78%입니다" in alert and "예측 106.0, 80% 범위 105.7~106.8" in alert
     assert seoul["규제지역이 있는 지역"]["facts"] and seoul["규제지역이 있는 지역"]["to"] == "/policy/zones"
     assert "시도 단위의 평균" in seoul["자료의 범위"]["text"]
     sejong = {item["title"]: item for item in rr.report("세종", use_llm=False)["cautions"]}
-    assert "규제지역이 있는 지역" not in sejong and sejong["월세 예측을 공개하지 않는 지역"]["text"] == REASON
+    assert "규제지역이 있는 지역" not in sejong and sejong["월세 예측을 공개하지 않는 지역"]["text"] == "예측 정확도가 충분하지 않아 이 지역의 월세 예측을 공개하지 않습니다."
 
 
 @pytest.mark.parametrize("error", [research_forecast.NoRun(), RuntimeError("DB")])
@@ -110,9 +110,13 @@ def test_prediction_cautions_merge_alerts_of_both_horizons():
     both = {**PREDICTION, "horizons": [{**entry, "alert": "up", "p_up": 0.6} for entry in PREDICTION["horizons"]]}
     [item] = rr._prediction_cautions("서울", both, {"up": 1.0, "down": -1.0})
     assert item["title"] == "월세 예측 경보: 3개월 급등 경보 · 6개월 급등 경보" and item["to"] == "/forecast?region=서울"
-    assert "6개월 뒤(2027년 4월)" in item["text"] and item["text"].endswith("모델 결과이며 확정된 전망이 아닙니다.")
+    assert "6개월 뒤(2027년 4월)" in item["text"] and item["text"].endswith("예측은 확정된 전망이 아닙니다.")
     down = {**PREDICTION, "horizons": [{**PREDICTION["horizons"][0], "alert": "down", "p_up": 0.0, "p_down": 0.55}]}
-    assert "-1% 이하로 내릴 확률을 55%로" in rr._prediction_cautions("서울", down, {"up": 1.0, "down": -1.0})[0]["text"]
+    assert "1% 이상 내릴 확률은 55%입니다" in rr._prediction_cautions("서울", down, {"up": 1.0, "down": -1.0})[0]["text"]
+    # 숫자는 보고서 화면의 예측 참고 절(toFixed · Math.round)과 같게 반올림한다: 110.25 → 110.3, 0.125 → 13%.
+    tie = {**PREDICTION, "horizons": [{**PREDICTION["horizons"][1], "alert": "up", "p_up": 0.125, "hi": 110.25}]}
+    tied = rr._prediction_cautions("서울", tie, {"up": 1.0, "down": -1.0})[0]["text"]
+    assert "확률은 13%입니다" in tied and "80% 범위 106.0~110.3" in tied
     quiet = {**PREDICTION, "horizons": [{**entry, "alert": "mid"} for entry in PREDICTION["horizons"]]}
     assert rr._prediction_cautions("서울", quiet, {}) == [] and rr._prediction_cautions("서울", None, {}) == []
 

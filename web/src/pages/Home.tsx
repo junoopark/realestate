@@ -161,7 +161,7 @@ function OutlookChart({ metric, region, item, research, view, setView }: {
                  label={`${region} 아파트 월세통합가격지수 ${view === 'yoy' ? '전년동월 대비 증감률' : '지수'}${withForecast ? `과 ${months}개월 뒤 예측` : ''}`}
                  series={[
                    { key: 'actual', name: '실제값', color: 'var(--series-rent)', values: [...past, ...tail.periods.map(() => null)] },
-                   ...(withForecast ? [{ key: 'predicted', name: '예측 (연구 모형)', color: 'var(--series-rent)', values: predicted, dashedFrom: 0, sparse: true }] : []),
+                   ...(withForecast ? [{ key: 'predicted', name: '예측', color: 'var(--series-rent)', values: predicted, dashedFrom: 0, sparse: true }] : []),
                  ]}
                  range={withForecast ? { name: '80% 범위', lo, hi } : undefined} nowAt={withForecast ? past.length - 1 : undefined} />
       <p className="chart-note">
@@ -170,9 +170,8 @@ function OutlookChart({ metric, region, item, research, view, setView }: {
           const index = past.length - 1 + entry.h
           return ` → ${periodLabel(entry.target_period, true)} 예측 ${text(predicted[index])} (80% 범위 ${text(lo[index])}~${text(hi[index])})`
         }).join('')}
-        {view === 'yoy' && ' · 전년동월 대비는 같은 지수의 12개월 전 값과 견준 증감률입니다.'}
       </p>
-      <p className="chart-note">자료: 한국부동산원 R-ONE, {dataBase(metric)}{withForecast ? ' · 예측: 연구 모형(DFMBA 10차, 지역·기간별로 검증을 통과한 경우에만 공개)' : ''}</p>
+      <p className="chart-note">자료: 한국부동산원 R-ONE{withForecast ? ' · 예측: KHMI' : ''}</p>
     </div>
   )
 }
@@ -182,24 +181,20 @@ function outlookSentences(item: ResearchRegion, research: ResearchForecast, regi
   const shown = publishedOf(item)
   const withheld = item.horizons.filter((entry) => !entry.published)
   if (!shown.length || item.now == null) {
-    return [`${topic(region)} 연구 모형의 예측을 공개하지 않습니다. ${withheld[0]?.reason ?? ''}`.trim(), '오른쪽 차트에는 지금까지의 흐름만 보여 드립니다.']
+    return [`${topic(region)} 예측 정확도가 충분하지 않아 예측을 공개하지 않습니다.`]
   }
   const both = shown.length > 1
   const sentences = [
-    `연구 모형이 계산한 ${region}의 ${research.label}는 ${shown.map((entry) => `${entry.h}개월 뒤(${periodLabel(entry.target_period, true)}) ${entry.point.toFixed(1)}`).join(', ')}입니다. `
+    `${region}의 ${research.label}는 ${shown.map((entry) => `${entry.h}개월 뒤(${periodLabel(entry.target_period, true)}) ${entry.point.toFixed(1)}`).join(', ')}로 예측됩니다. `
     + `${periodLabel(research.base_period, true)}(${item.now.toFixed(1)}) 대비 ${both ? '각각 ' : ''}${shown.map((entry) => pct(entry.change_pct)).join(', ')}이고, `
     + `80% 범위는 ${shown.map((entry) => `${both ? `${entry.h}개월 뒤 ` : ''}${entry.lo?.toFixed(1)}~${entry.hi?.toFixed(1)}`).join(', ')}입니다.`,
   ]
-  const head = shown[0]
-  if (head.backtest.mae != null && head.backtest.baseline_mae != null) {
-    sentences.push(`지난 백테스트에서 이 지역 ${head.h}개월 예측의 평균 오차는 ${head.backtest.mae.toFixed(2)}%p로 직전 값 유지(${head.backtest.baseline_mae.toFixed(2)}%p)보다 작았습니다.`)
-  }
   const threshold = research.model.event_threshold_pct
   for (const entry of shown) {
-    if (entry.alert === 'up') sentences.push(`${entry.h}개월 뒤 ${signed(threshold.up ?? 1, 0)} 이상 오를 확률이 ${share(entry.p_up)}여서 ‘급등 경보’로 표시합니다.`)
-    if (entry.alert === 'down') sentences.push(`${entry.h}개월 뒤 ${signed(threshold.down ?? -1, 0)} 이하로 내릴 확률이 ${share(entry.p_down)}여서 ‘급락 경보’로 표시합니다.`)
+    if (entry.alert === 'up') sentences.push(`${entry.h}개월 뒤 ${Math.abs(threshold.up ?? 1)}% 이상 오를 확률은 ${share(entry.p_up)}입니다(급등 경보).`)
+    if (entry.alert === 'down') sentences.push(`${entry.h}개월 뒤 ${Math.abs(threshold.down ?? -1)}% 이상 내릴 확률은 ${share(entry.p_down)}입니다(급락 경보).`)
   }
-  for (const entry of withheld) sentences.push(`${entry.h}개월 예측은 공개하지 않습니다. ${entry.reason ?? ''}`.trim())
+  for (const entry of withheld) sentences.push(`${entry.h}개월 예측은 정확도가 충분하지 않아 공개하지 않습니다.`)
   return sentences
 }
 
@@ -290,7 +285,7 @@ function Outlook({ series, research }: { series: Loaded<Bundle>; research: Loade
     <section aria-labelledby="outlook-title">
       <div className="sec-head">
         <h2 className="sec-title" id="outlook-title">Overview</h2>
-        <span className="sec-sub">시장 동향과 최근 정책, 전망 · 숫자는 지표에서 계산 · 문장은 AI가 쓰고 검증</span>
+        <span className="sec-sub">시장 동향 및 전망</span>
         <div className="sec-tools">
           <label className="seg-group"><span className="seg-label">지역</span>
             <select value={region} onChange={(event) => setRegion(event.target.value)}>{SIDO.map((name) => <option key={name}>{name}</option>)}</select>
@@ -307,8 +302,6 @@ function Outlook({ series, research }: { series: Loaded<Bundle>; research: Loade
       <article className="ol-card" aria-busy={facts.status === 'loading' || facts.refreshing}>
         <header className="ol-head">
           <h3 className="ol-title">{region} · 최근 {months}개월 동향 및 전망</h3>
-          {written ? <span className={`chip ${written.source === 'llm' ? 'chip-ok' : 'chip-plain'}`}>{written.source === 'llm' ? 'AI 문장 · 검증 통과' : '규칙 문장'}</span>
-            : brief.status !== 'error' && <span className="chip chip-plain">문장 작성 중</span>}
           {data && <span className="ol-asof">{periodLabel(data.period, true)} 기준</span>}
         </header>
         <div className="ol-grid">
@@ -324,7 +317,7 @@ function Outlook({ series, research }: { series: Loaded<Bundle>; research: Loade
                 ) : facts.status === 'error' || facts.status === 'empty' ? <p className="ol-vsub">지표를 받지 못했습니다.</p> : <p className="ol-vsub">계산하는 중…</p>}
               </div>
               <div className="ol-verdict">
-                <p className="ol-vlabel">예측 · 3개월 뒤 · 연구 모형</p>
+                <p className="ol-vlabel">예측 · 3개월 뒤</p>
                 {h3?.published && h3.change_pct != null ? (
                   <>
                     <p className={`ol-vmain ${toneOf(h3.change_pct)}`}>
@@ -333,8 +326,8 @@ function Outlook({ series, research }: { series: Loaded<Bundle>; research: Loade
                     </p>
                     <p className="ol-vsub">80% 범위 {h3.lo?.toFixed(1)}~{h3.hi?.toFixed(1)} · 6개월 뒤 {h6?.published ? `${pct(h6.change_pct)}${alertMark(h6.alert)}` : '미공개'}</p>
                   </>
-                ) : item ? <><p className="ol-vmain tone-flat"><strong>예측 미공개</strong></p><p className="ol-vsub">{h6?.published ? `6개월 뒤 ${pct(h6.change_pct)}` : '검증을 통과하지 못한 지역입니다.'}</p></>
-                  : research.status === 'empty' ? <p className="ol-vsub">연구 모형 결과가 아직 없습니다.</p>
+                ) : item ? <><p className="ol-vmain tone-flat"><strong>예측 미공개</strong></p><p className="ol-vsub">{h6?.published ? `6개월 뒤 ${pct(h6.change_pct)}` : '예측을 공개하지 않는 지역입니다.'}</p></>
+                  : research.status === 'empty' ? <p className="ol-vsub">예측 결과가 아직 없습니다.</p>
                     : research.status === 'error' ? <p className="ol-vsub">예측을 받지 못했습니다.</p> : <p className="ol-vsub">불러오는 중…</p>}
               </div>
             </div>
@@ -344,18 +337,18 @@ function Outlook({ series, research }: { series: Loaded<Bundle>; research: Loade
               {written ? <BriefText brief={written} facts={data} />
                 : brief.status === 'error' || brief.status === 'empty'
                   ? <p className="note">{brief.message ?? '문장을 받지 못했습니다.'} 숫자는 오른쪽 ‘근거 지표’에서 볼 수 있습니다. <button type="button" className="text-button" onClick={brief.reload}>다시 시도</button></p>
-                  : <Loading label="지표를 문장으로 옮기고, 문장의 숫자를 근거와 대조하고 있습니다…" lines={3} />}
+                  : <Loading label="동향을 정리하고 있습니다…" lines={3} />}
               {written?.note && <p className="note">{written.note}</p>}
 
               <h4>전망 · 3·6개월 뒤</h4>
               {research.data && item ? outlookSentences(item, research.data, region).map((sentence) => <p key={sentence}>{sentence}</p>)
-                : research.status === 'empty' ? <p className="note">연구 모형의 결과가 아직 올라오지 않았습니다. 매일 지표가 바뀌면 다시 계산합니다.</p>
+                : research.status === 'empty' ? <p className="note">예측 결과가 아직 없습니다.</p>
                   : research.status === 'error' ? <p className="note">{research.message} <button type="button" className="text-button" onClick={research.reload}>다시 시도</button></p>
-                    : <Loading label="연구 모형의 결과를 불러오고 있습니다…" lines={2} />}
+                    : <Loading label="예측을 불러오고 있습니다…" lines={2} />}
             </div>
             <p className="ol-links">
               <Link to={`/region?${query}&months=${months}`} className="more">{region} 지역별 동향 »</Link>
-              <Link to={`/forecast?${query}`} className="more">예측의 근거와 검증 »</Link>
+              <Link to={`/forecast?${query}`} className="more">예측 자세히 »</Link>
               <Link to={`/region/report?${query}`} className="more">지역 검토 보고서 »</Link>
             </p>
           </div>
@@ -371,9 +364,7 @@ function Outlook({ series, research }: { series: Loaded<Bundle>; research: Loade
           </div>
         </div>
         <p className="ol-foot">
-          동향의 숫자는 공표된 통계에서 서버 코드가 계산하고, AI는 그 숫자를 문장으로 옮기기만 합니다(숫자·부호·기준 월을 근거와 대조해 통과한 문장만 표시).
-          정책 문장은 공식 발표를 정리한 정책 원장의 내용을 옮긴 것이며, 대책이 가격에 미친 영향은 다루지 않습니다.
-          전망은 연구 모형(DFMBA 10차)의 결과이며 확정된 값이 아닙니다. 이 내용은 참고 자료이며 투자 권유가 아닙니다.
+          동향 문장은 AI가 공표 통계를 옮겨 쓴 것입니다. 전망은 모형의 예측이며 확정된 값이 아닙니다. 참고 자료이며 투자 권유가 아닙니다.
         </p>
       </article>
     </section>
@@ -425,7 +416,7 @@ function PriceTrend({ bundle }: { bundle: Bundle }) {
       </div>
       <LineChart periods={cut.periods} series={chart} height={240} zeroLine={view !== 'level'} format={view === 'level' ? undefined : changeFormat(view === 'mom' ? 2 : 1)}
                  label={`${regions.join('·')} 아파트 월세통합가격지수 ${viewLabel}`} />
-      <p className="chart-note">{source}</p>
+      <p className="chart-note">자료: 한국부동산원 R-ONE</p>
       <ul className="bullets">
         <li>{text.body[0]}</li>
         {regions.slice(1).map((name) => {
@@ -434,7 +425,7 @@ function PriceTrend({ bundle }: { bundle: Bundle }) {
         })}
         {position && <li>{first}의 현재 수준은 {position}{/최고$|최저$/.test(position) ? '치' : ''}입니다.</li>}
       </ul>
-      <p className="byline">수치에서 자동으로 만든 요약 | <Link to="/dashboard/rental" className="more">④ 임대시장 수급 »</Link></p>
+      <p className="byline"><Link to="/dashboard/rental" className="more">④ 임대시장 수급 »</Link></p>
     </div>
   )
 }
@@ -480,7 +471,7 @@ function RateTrend({ bundle }: { bundle: Bundle }) {
         }} />
       </div>
       <LineChart periods={cut.periods} series={chart} height={240} label={`${title} 추이`} format={(value, axis) => (axis ? `${fmtAxis(value)}%` : rate(value))} />
-      <p className="chart-note">{source}</p>
+      <p className="chart-note">자료: 한국은행 ECOS</p>
       <ul className="bullets">
         {latest.map((item, index) => item && (
           <li key={RATES[index][0]}>
@@ -489,7 +480,7 @@ function RateTrend({ bundle }: { bundle: Bundle }) {
         ))}
         {loan && bond && bondThen != null && <li>같은 달({periodLabel(loan.period, true)}) 주택담보대출 금리와 국고채 3년 금리의 차이는 {fmtNumber(loan.value - bondThen, 2)}%p입니다.</li>}
       </ul>
-      <p className="byline">수치에서 자동으로 만든 요약 | <Link to="/dashboard" className="more">① 거시·금융 »</Link></p>
+      <p className="byline"><Link to="/dashboard" className="more">① 거시·금융 »</Link></p>
     </div>
   )
 }
@@ -505,14 +496,12 @@ function PolicyColumn() {
     <>
       {items.map((policy) => (
         <div key={policy.id} className="policy-item">
-          <p className="meta-line">{policy.agency} | {policy.published_at} | {policy.category} | {policy.review_status === 'automatic' ? '자동 요약' : '검토 자료'}</p>
+          <p className="meta-line">{policy.agency} | {policy.published_at} | {policy.category}</p>
           <h4><Link to="/policy/news">{policy.title}</Link></h4>
           {policy.summary && <p className="policy-sum">{policy.summary}</p>}
         </div>
       ))}
-      <p className="chart-note">
-        {policies.data?.last_checked_at ? `자동 수집 확인 ${kstText(policies.data.last_checked_at)} (한국 시간) · ` : ''}전체 목록과 적용 조건은 부동산 정책에서 봅니다.
-      </p>
+      {policies.data?.last_checked_at && <p className="chart-note">{kstText(policies.data.last_checked_at)} 기준</p>}
     </>
   )
 }
@@ -535,15 +524,15 @@ function SignalsColumn() {
           ))}
         </ul>
       ) : <p className="col-note">이번 달에는 평소 범위를 벗어난 지표가 없습니다.</p>}
-      {data.baseline && <p className="chart-note">같은 기준으로 본 지난 {data.baseline.months}개월은 달마다 평균 {fmtNumber(data.baseline.mean, 1)}건이었습니다. 지역·지표마다 2016년 이후 값들과 견줍니다.</p>}
+      {data.baseline && <p className="chart-note">지난 {data.baseline.months}개월 평균은 달마다 {fmtNumber(data.baseline.mean, 1)}건입니다.</p>}
     </>
   )
 }
 
 function ForecastColumn({ research }: { research: Loaded<ResearchForecast> }) {
   const data = research.data
-  if (research.status === 'loading') return <Loading label="연구 모형의 결과를 불러오고 있습니다…" lines={4} />
-  if (research.status === 'empty') return <Empty message="연구 모형의 결과가 아직 올라오지 않았습니다." />
+  if (research.status === 'loading') return <Loading label="예측을 불러오고 있습니다…" lines={4} />
+  if (research.status === 'empty') return <Empty message="예측 결과가 아직 없습니다." />
   if (!data) return <ErrorBox message={research.message ?? ''} onRetry={research.reload} />
   const s3 = data.summary['3']
   const s6 = data.summary['6']
@@ -558,7 +547,7 @@ function ForecastColumn({ research }: { research: Loaded<ResearchForecast> }) {
       <p className="meta-line">{data.label} | {periodLabel(data.base_period, true)} → {s3 ? periodLabel(s3.target_period, true) : '–'} · {s6 ? periodLabel(s6.target_period, true) : '–'}</p>
       <h4 className="col-headline">3개월 급등 경보 {s3?.up.length ?? 0}곳{list(s3?.up ?? [])}, 급락 경보 {s3?.down.length ?? 0}곳{list(s3?.down ?? [])}</h4>
       <table className="table col-table">
-        <caption className="sr-only">연구 모형의 3개월 예측 변화가 큰 지역과 작은 지역, 그 지역의 6개월 예측과 3개월 급등 확률</caption>
+        <caption className="sr-only">3개월 예측 변화가 큰 지역과 작은 지역, 그 지역의 6개월 예측과 3개월 급등 확률</caption>
         <thead><tr><th scope="col">지역</th><th scope="col" className="num">3개월</th><th scope="col" className="num">6개월</th><th scope="col" className="num">급등 확률</th></tr></thead>
         <tbody>
           {shown.map((row) => (
@@ -571,10 +560,7 @@ function ForecastColumn({ research }: { research: Loaded<ResearchForecast> }) {
           ))}
         </tbody>
       </table>
-      <p className="chart-note">
-        3개월 변화가 큰 3곳과 작은 2곳 · 예측 공개 3개월 {s3?.published ?? 0}/{data.regions.length}곳, 6개월 {s6?.published ?? 0}/{data.regions.length}곳. 급등 확률은 3개월 뒤 +1% 이상 오를 확률입니다.
-        연구 모형(DFMBA 10차) 결과이며 확정된 전망이 아닙니다. 백테스트에서 직전 값 유지보다 오차가 작았던 지역만 공개합니다.
-      </p>
+      <p className="chart-note">3개월 변화가 큰 3곳과 작은 2곳 · 급등 확률은 3개월 뒤 1% 이상 오를 확률 · 예측은 확정된 전망이 아닙니다.</p>
     </>
   )
 }
@@ -594,7 +580,7 @@ function StanceColumn() {
       <div className="pill-row" style={{ marginTop: 10 }}>
         {data.tools.map((tool) => <span key={tool.name} className="chip chip-plain">{tool.name} · {tool.state}</span>)}
       </div>
-      <p className="chart-note">공식 발표를 읽고 정리한 정책 원장 기준입니다. 정책이 옳은지, 효과가 있었는지는 평가하지 않습니다. <Link to="/policy/zones">규제지역 지도 »</Link></p>
+      <p className="chart-note"><Link to="/policy/zones">규제지역 지도 »</Link></p>
     </>
   )
 }
@@ -647,7 +633,7 @@ function PriceMapBody({ metric, name, change }: { metric: Metric; name: string; 
         </div>
         <SidoMap values={result.values} colorOf={scale.colorOf} format={format} caption={`${name}지수 ${changeLabel}`} selected={selected} onSelect={setSelected} legend={scale.legend}
                  label={`시도별 ${title} 지도. 값은 옆의 순위표에 있습니다.`} />
-        <p className="chart-note">단위 %. 상승은 파랑, 하락은 빨강. 자료: 한국부동산원 R-ONE, {dataBase(metric)}</p>
+        <p className="chart-note">단위 %. 상승은 파랑, 하락은 빨강. 자료: 한국부동산원 R-ONE</p>
       </div>
       <div>
         <p className="chart-title">시도 순위<span>지역을 누르면 그 지역의 화면으로 갈 수 있습니다</span></p>
@@ -750,7 +736,7 @@ export function Home() {
       <PriceMap series={series} />
 
       <p className="note home-note">
-        지표는 한국부동산원·한국은행·통계청·국토교통부의 Open API에서 매일 받고, 정책 발표는 6시간마다 수집합니다. <Link to="/about#data">데이터 · 방법 »</Link>
+        자료: 한국부동산원 · 한국은행 · 통계청 · 국토교통부 · 정부 보도자료 (매일 갱신) <Link to="/about#data">데이터 · 방법 »</Link>
       </p>
     </div>
   )

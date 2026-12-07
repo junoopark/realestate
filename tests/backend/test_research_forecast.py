@@ -12,7 +12,7 @@ from app.db.models import ForecastBacktest, ForecastRun
 from app.db.session import get_engine
 from app.services import cache
 from app.services.regions import SIDO
-from app.services.research_forecast import month_add
+from app.services.research_forecast import fixed, month_add, signed
 
 TOKEN = "test-admin"
 AUTH = {"X-Admin-Token": TOKEN}
@@ -192,3 +192,16 @@ def test_rejects_results_that_do_not_add_up(client, change, status, words):
 def test_admin_token_must_be_configured(client, monkeypatch):
     monkeypatch.delenv("POLICY_ADMIN_TOKEN")
     assert client.post("/ai/forecast/research/runs", json=make_run(), headers=AUTH).status_code == 503
+
+
+@pytest.mark.parametrize(("value", "digits", "expected"), [
+    # 기대값은 브라우저의 (value).toFixed(digits) · Math.round(value) 결과다. 파이썬 f'{110.25:.1f}' 는 '110.2', f'{0.125:.0%}' 는 '12%'.
+    (110.25, 1, "110.3"), (110.75, 1, "110.8"), (106.16, 1, "106.2"), (1.15, 1, "1.1"), (-0.25, 1, "-0.3"), (-0.04, 1, "0.0"),
+    (0.125 * 100, 0, "13"), (0.785 * 100, 0, "79"),
+])
+def test_fixed_rounds_like_the_web_page(value, digits, expected):
+    assert fixed(value, digits) == expected
+
+
+def test_signed_matches_the_web_signed():
+    assert [signed(value) for value in (2.25, 3.5, -0.45, -0.04, 0.01)] == ["+2.3", "+3.5", "-0.5", "0.0", "0.0"]
