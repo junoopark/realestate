@@ -4,7 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from app.schemas import BriefSentenceOut, BriefUsageOut, FactOut, ForecastRegionOut, RegionSourceOut
+from app.schemas import BriefSentenceOut, BriefUsageOut, FactOut, RegionSourceOut
+from app.schemas_research import ResearchRegionOut
 
 
 class WrittenOut(BaseModel):
@@ -233,7 +234,7 @@ class ReportOut(BaseModel):
     groups: list[ReportGroupOut]
     policy: ReportPolicySectionOut
     cautions: list[ReportCautionOut]
-    forecast: ForecastRegionOut | None = None
+    forecast: ResearchRegionOut | None = Field(default=None, description="연구 모형(DFMBA 10차)의 이 지역 3·6개월 예측. 결과가 없으면 null")
     facts: list[FactOut]
     sources: list[RegionSourceOut]
     notes: list[str] = []

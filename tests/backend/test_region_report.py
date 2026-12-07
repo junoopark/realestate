@@ -3,15 +3,21 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app.services import ai_store, cache, forecast, llm, market_scan as ms, region_brief as rb, region_report as rr
+from app.services import ai_store, cache, llm, market_scan as ms, region_brief as rb, region_report as rr, research_forecast
 from app.services.content_store import read_seed
 from test_market_scan import panel
 
-PREDICTION = {"region": "서울", "published": True, "reason": None, "now": 103.9, "point": 106.0, "change_pct": 2.0, "lo": 105.7, "hi": 106.8,
-              "confidence": "높음", "alert": "up", "path": [], "history": {"periods": [], "values": []},
-              "backtest": {"mae": 0.53, "baseline_mae": 1.1, "skill": 0.52, "coverage80": 0.65, "n": 43}, "context": []}
-WITHHELD = {**PREDICTION, "region": "세종", "published": False, "reason": "검증 기간에 직전 값 유지보다 오차가 작지 않았습니다.", "point": None, "change_pct": None,
-            "lo": None, "hi": None, "confidence": None, "alert": None}
+# 연구 모형 결과(khmi-research-forecast/1)의 지역 항목 모양. 서울은 3개월 급등 경보, 6개월은 보통. 세종은 두 기간 모두 비공개.
+BACKTEST = {"n": 68, "mae": 0.16, "baseline_mae": 0.35, "coverage80": 0.83, "coverage_n": 54}
+REASON = "백테스트 E2 오차가 직전 값 유지보다 작지 않습니다."
+PREDICTION = {"region": "서울", "now": 103.9, "horizons": [
+    {"h": 3, "target_period": "2027-01", "published": True, "change_pct": 2.0, "lo_pct": 1.7, "hi_pct": 2.8, "point": 106.0, "lo": 105.7, "hi": 106.8,
+     "p_up": 0.78, "p_down": 0.0, "alert": "up", "backtest": BACKTEST},
+    {"h": 6, "target_period": "2027-04", "published": True, "change_pct": 3.5, "lo_pct": 2.0, "hi_pct": 5.0, "point": 107.5, "lo": 106.0, "hi": 109.1,
+     "p_up": 0.45, "p_down": 0.0, "alert": "mid", "backtest": BACKTEST}]}
+WITHHELD = {"region": "세종", "now": 101.5, "horizons": [{"h": h, "target_period": period, "published": False, "reason": REASON, "backtest": BACKTEST}
+                                                     for h, period in ((3, "2027-01"), (6, "2027-04"))]}
+RESEARCH = {"base_period": "2026-10", "model": {"event_threshold_pct": {"up": 1.0, "down": -1.0}}, "regions": [PREDICTION, WITHHELD]}
 
 
 @pytest.fixture(autouse=True)
@@ -20,7 +26,7 @@ def isolated(monkeypatch):
     monkeypatch.setattr(llm, "ask_json", lambda *a, **k: pytest.fail("LLM must not be called here"))
     result = ms.scan(panel())
     monkeypatch.setattr(ms, "load_scan", lambda: result)
-    monkeypatch.setattr(forecast, "get_forecast", lambda: {"regions": [PREDICTION, WITHHELD]})
+    monkeypatch.setattr(research_forecast, "active_result", lambda: RESEARCH)
     rr._reports.clear()
     cache.clear("ai:")
 
@@ -77,25 +83,38 @@ def test_report_sections(local_database):
     assert policy["zone"]["share"] == 1.0 and policy["zone"]["rules"] and policy["stance"]["now"] == 130
     assert [item["date"] for item in policy["policies"]] == sorted((item["date"] for item in policy["policies"]), reverse=True)
     assert all(item["applies"] and item["url"].startswith("http") for item in policy["policies"]) and len(policy["recent"]) == 5
-    assert report["forecast"]["alert"] == "up" and set(report["facts"][0]) == {"id", "text"}
+    assert report["forecast"]["horizons"][0]["alert"] == "up" and set(report["facts"][0]) == {"id", "text"}
 
 
 def test_cautions_come_from_rules(local_database):
     seoul = {item["title"]: item for item in rr.report("서울", use_llm=False)["cautions"]}
     assert seoul["월세지수 1년 변화: 평소 범위 밖"]["level"] == "주의" and "+10.0%" in seoul["월세지수 1년 변화: 평소 범위 밖"]["text"]
-    assert "106.0(80% 범위 105.7~106.8)" in seoul["월세 예측 경보: 급등 경계"]["text"]
+    alert = seoul["월세 예측 경보: 3개월 급등 경보"]["text"]                       # 6개월은 보통이라 항목에 넣지 않는다
+    assert "3개월 뒤(2027년 1월)" in alert and "+1% 이상 오를 확률을 78%로" in alert and "예측 106.0, 80% 범위 105.7~106.8" in alert
     assert seoul["규제지역이 있는 지역"]["facts"] and seoul["규제지역이 있는 지역"]["to"] == "/policy/zones"
     assert "시도 단위의 평균" in seoul["자료의 범위"]["text"]
     sejong = {item["title"]: item for item in rr.report("세종", use_llm=False)["cautions"]}
-    assert "규제지역이 있는 지역" not in sejong and sejong["월세 예측을 공개하지 않는 지역"]["text"] == WITHHELD["reason"]
+    assert "규제지역이 있는 지역" not in sejong and sejong["월세 예측을 공개하지 않는 지역"]["text"] == REASON
 
 
-def test_forecast_failure_does_not_break_the_report(local_database, monkeypatch):
+@pytest.mark.parametrize("error", [research_forecast.NoRun(), RuntimeError("DB")])
+def test_forecast_failure_does_not_break_the_report(local_database, monkeypatch, error):
     def down():
-        raise forecast.UpstreamError("지표 API")
-    monkeypatch.setattr(forecast, "get_forecast", down)
+        raise error
+    monkeypatch.setattr(research_forecast, "active_result", down)
     report = rr.report("부산", use_llm=False)
     assert report["forecast"] is None and not any("예측" in item["title"] for item in report["cautions"])
+
+
+def test_prediction_cautions_merge_alerts_of_both_horizons():
+    both = {**PREDICTION, "horizons": [{**entry, "alert": "up", "p_up": 0.6} for entry in PREDICTION["horizons"]]}
+    [item] = rr._prediction_cautions("서울", both, {"up": 1.0, "down": -1.0})
+    assert item["title"] == "월세 예측 경보: 3개월 급등 경보 · 6개월 급등 경보" and item["to"] == "/forecast?region=서울"
+    assert "6개월 뒤(2027년 4월)" in item["text"] and item["text"].endswith("모델 결과이며 확정된 전망이 아닙니다.")
+    down = {**PREDICTION, "horizons": [{**PREDICTION["horizons"][0], "alert": "down", "p_up": 0.0, "p_down": 0.55}]}
+    assert "-1% 이하로 내릴 확률을 55%로" in rr._prediction_cautions("서울", down, {"up": 1.0, "down": -1.0})[0]["text"]
+    quiet = {**PREDICTION, "horizons": [{**entry, "alert": "mid"} for entry in PREDICTION["horizons"]]}
+    assert rr._prediction_cautions("서울", quiet, {}) == [] and rr._prediction_cautions("서울", None, {}) == []
 
 
 @pytest.mark.parametrize("region", ["서울", "세종", "경기", "광주", "제주"])

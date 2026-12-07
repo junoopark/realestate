@@ -20,7 +20,7 @@ from typing import Literal
 from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.services import forecast, llm, rag_store, region_brief
+from app.services import llm, rag_store, region_brief, research_forecast
 
 logger = logging.getLogger(__name__)
 
@@ -56,8 +56,8 @@ KEY_TERM = re.compile(r"\d{1,2}[·.]\d{1,2}|[A-Za-z]{2,6}")
 NOTE_NO_EVIDENCE = ("검토한 정책 자료 가운데 이 질문에 직접 답하는 내용을 찾지 못했습니다. 추측으로 답하지 않습니다. "
                     "정책 이름이나 시기를 넣으면 찾을 가능성이 높아집니다. 예: “10·15 대책 대출 한도”")
 NOTE_ADVICE = "사라·팔라는 판단은 드리지 않습니다. 자금 사정과 대출 조건에 따라 답이 달라지기 때문입니다. 대신 판단에 쓸 자료를 안내해 드립니다."
-NOTE_FORECAST = ("가격 전망은 예측 모델 결과로만 답합니다. AI가 전망을 따로 만들지 않습니다. "
-                 "예측 모델은 아파트 월세(월세통합가격지수)의 3개월 뒤만 다루며, 매매·전세는 지금까지의 숫자만 보여 드립니다.")
+NOTE_FORECAST = ("가격 전망은 예측 모델(연구 모형) 결과로만 답합니다. AI가 전망을 따로 만들지 않습니다. "
+                 "연구 모형은 아파트 월세(월세통합가격지수)의 3·6개월 뒤만 다루며, 매매·전세는 지금까지의 숫자만 보여 드립니다.")
 NOTE_SOURCES_ONLY = "근거와 대조한 검사를 통과한 답을 만들지 못했습니다. 틀릴 수 있는 답 대신, 찾은 자료를 그대로 보여 드립니다."
 
 
@@ -169,12 +169,14 @@ def _result(kind: str, question: str, **fields) -> dict:
 
 
 def _forecast_source(region: str) -> dict | None:
-    """그 지역의 월세 예측(예측 모델이 계산한 숫자)을 근거 하나로 만든다. 예측을 못 받으면 근거에서 뺀다.
+    """그 지역의 월세 예측(연구 모형이 계산해 올린 3·6개월 숫자)을 근거 하나로 만든다. 결과가 없거나 못 읽으면 근거에서 뺀다.
 
-    검증을 통과하지 못해 공개하지 않는 지역은 숫자 대신 그 사실을 적는다. LLM 은 이 숫자에 손대지 않는다.
+    공개 기준을 넘지 못한 지역·기간은 숫자 대신 그 사실을 적는다. LLM 은 이 숫자에 손대지 않는다.
     """
     try:
-        result = forecast.get_forecast()
+        result = research_forecast.active_result()
+    except research_forecast.NoRun:
+        return None
     except Exception:
         logger.warning("예측 근거를 만들지 못했습니다: %s", region)
         return None
@@ -182,17 +184,19 @@ def _forecast_source(region: str) -> dict | None:
     if not item:
         return None
     month = lambda period: f"{period[:4]}년 {int(period[5:7])}월"
-    if item["published"]:
-        change = f"{item['change_pct']:+.1f}" if round(item["change_pct"], 1) else "0.0"
-        sentences = [
-            f"예측 모델이 계산한 {region} 월세통합가격지수의 {month(result['target_period'])} 값은 {item['point']:.1f}이고, 80% 범위는 {item['lo']:.1f}~{item['hi']:.1f}입니다.",
-            # 숫자 뒤에 조사를 바로 붙이면 '103.9과'처럼 틀리는 경우가 생긴다. 조사는 '값' 뒤에 오게 한다.
-            f"{month(result['base_period'])} 값({item['now']:.1f})과 견준 변화율은 {change}%입니다. 모델 결과이며 확정된 전망이 아닙니다.",
-        ]
+    shown = [entry for entry in item.get("horizons", []) if entry.get("published") and entry.get("point") is not None]
+    if shown and item.get("now") is not None:
+        # 숫자 뒤에 조사를 바로 붙이면 '103.9과'처럼 틀리는 경우가 생긴다. 조사는 '값' 뒤에 오게 한다.
+        sentences = [f"연구 모형이 계산한 {region} 월세통합가격지수의 {entry['h']}개월 뒤({month(entry['target_period'])}) 값은 {entry['point']:.1f}이고, "
+                     f"80% 범위는 {entry['lo']:.1f}~{entry['hi']:.1f}입니다." for entry in shown]
+        changes = ", ".join(f"{entry['h']}개월 뒤 {entry['change_pct']:+.1f}%" if round(entry["change_pct"], 1) else f"{entry['h']}개월 뒤 0.0%" for entry in shown)
+        sentences.append(f"{month(result['base_period'])} 값({item['now']:.1f})과 견준 변화율은 {changes}입니다. 모델 결과이며 확정된 전망이 아닙니다.")
+        sentences += [f"{entry['h']}개월 예측은 공개하지 않습니다. {entry.get('reason') or ''}".strip() for entry in item.get("horizons", []) if not entry.get("published")]
     else:
-        sentences = [f"{region}의 월세 예측은 공개하지 않습니다. {item.get('reason') or '검증을 통과하지 못했습니다.'}"]
-    return {"kind": "forecast", "title": f"{region} 아파트 월세 3개월 예측 (모델 결과)", "agency": "KHMI 예측 모델", "published_at": None, "source_url": None,
-            "source_name": "KHMI 예측 모델 · 서버 계산", "text": "\n".join(sentences), "score": None, "link": f"/forecast?region={region}",
+        reason = next((entry.get("reason") for entry in item.get("horizons", []) if entry.get("reason")), None)
+        sentences = [f"{region}의 월세 예측은 공개하지 않습니다. {reason or '지난 성적이 직전 값 유지보다 낫지 않았습니다.'}"]
+    return {"kind": "forecast", "title": f"{region} 아파트 월세 3·6개월 예측 (연구 모형 결과)", "agency": "KHMI 연구 모형", "published_at": None, "source_url": None,
+            "source_name": "KHMI 연구 모형(DFMBA 10차) · 매일 계산", "text": "\n".join(sentences), "score": None, "link": f"/forecast?region={region}",
             "sentences": [{"text": text} for text in sentences]}
 
 

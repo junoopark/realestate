@@ -31,7 +31,7 @@ const MENU: Item[] = [
           { to: '/region/compare', label: '지역 비교', hint: '17개 시도를 같은 기준으로' },
           { to: '/region/report', label: '지역 검토 보고서', hint: '시장 · 정책 · 주의할 점' },
           { to: '/signals', label: '시장 특이점', hint: '평소와 다른 움직임 찾기' },
-          { to: '/forecast', label: '예측 지표', hint: '월세 3개월 예측과 경보' },
+          { to: '/forecast', label: '예측 지표', hint: '월세 3·6개월 예측과 경보' },
         ],
       },
     ],
@@ -202,7 +202,7 @@ export function Layout() {
         <div className="wrap">
           <p>
             자료: 한국부동산원 R-ONE · 한국은행 ECOS · 통계청 KOSIS · 국토교통부 실거래 · 국토교통부·금융위원회·행정안전부 보도자료.
-            가격 전망은 예측 모델 결과로만 보여 드리며, 사고팔 시점은 추천하지 않습니다. 이 사이트의 정보는 참고 자료이며 투자 권유가 아닙니다.
+            가격 전망은 예측 모델(연구 모형) 결과로만 보여 드리며, 사고팔 시점은 추천하지 않습니다. 이 사이트의 정보는 참고 자료이며 투자 권유가 아닙니다.
           </p>
           <nav aria-label="바닥 메뉴">
             <Link to="/about">사이트 소개</Link>

@@ -1,25 +1,23 @@
-// 부동산 데이터 › 예측 지표 › 연구 모형. DFMBA 10차 연구 모형의 아파트 월세 3·6개월 전망을 보여 준다.
+// 부동산 데이터 › 예측 지표의 본문. DFMBA 10차 연구 모형의 아파트 월세 3·6개월 전망을 보여 준다.
 // 숫자는 모두 GitHub Actions 가 연구 모형(model/)으로 계산해 올린 결과다. 화면은 계산하지 않고 옮기기만 한다.
-// 서비스 모형(Forecast.tsx 의 3개월 예측)과 섞지 않는다. 3·6개월은 한 지역 안에서 나란히 보여 준다.
+// 3·6개월은 한 지역 안에서 나란히 보여 준다. (예전 서비스 모형의 3개월 예측은 2026-12-07 에 화면에서 내렸다.)
 import { Link } from 'react-router-dom'
 import { LineChart } from '../components/LineChart'
 import { RankList, SidoMap } from '../components/SidoMap'
 import { Empty, ErrorBox, Loading } from '../components/States'
-import { fetchResearchBacktest, fetchResearchForecast, type ResearchAlert, type ResearchForecast, type ResearchHorizon, type ResearchRegion } from '../lib/api'
-import { fmtAxis, kstText, periodLabel, signed } from '../lib/format'
+import { fetchBundleVars, fetchResearchBacktest, fetchResearchForecast, type ResearchForecast, type ResearchHorizon, type ResearchRegion } from '../lib/api'
+import { fmtAxis, kstText, monthAfter, periodLabel, signed } from '../lib/format'
+import { ALERT_LABEL as ALERT, RESEARCH_HORIZONS, alertMark, forecastTail, horizonOf, type ResearchH } from '../lib/research'
 import { divergingScale } from '../lib/scale'
+import { metricsFor } from '../lib/series'
 import { useApi } from '../lib/useApi'
 
-const RESEARCH_HORIZONS = [3, 6] as const
-export type ResearchH = (typeof RESEARCH_HORIZONS)[number]
-
-const ALERT: Record<ResearchAlert, readonly [string, string]> = { up: ['▲ 급등 경보', 'chip-tight'], mid: ['보통', 'chip-plain'], down: ['▼ 급락 경보', 'chip-ease'] }
+const LEVEL_MONTHS = 24 // 지역 상세 차트가 보여 주는 지난 기간
 const percent = (value: number | null | undefined) => (value == null ? '–' : `${Math.round(value * 100)}%`)
 const pp = (value: number | null | undefined) => (value == null ? '–' : `${value.toFixed(2)}%p`)
 const level = (value: number | null | undefined) => (value == null ? '–' : value.toFixed(1))
 const month = (period: string | null | undefined) => (period ? periodLabel(period, true) : '–')
 const span = (from: string | null | undefined, to: string | null | undefined) => (from && to ? `${month(from)}~${month(to)}` : '기간 없음')
-const horizonOf = (region: ResearchRegion, h: number) => region.horizons.find((item) => item.h === h)
 
 /** 'V009_주민등록인구_100·로그Δ12' → 번호 · 이름 · 변환. 연구 입력표의 열 이름을 그대로 쓴다. */
 function featureParts(feature: string) {
@@ -52,6 +50,37 @@ function HorizonTile({ item, threshold }: { item: ResearchHorizon; threshold: Re
           <div className="tile-sub">{item.reason ?? '공개 기준을 넘지 못했습니다.'}</div>
         </>
       )}
+    </div>
+  )
+}
+
+/** 고른 지역의 최근 2년 지수와 3·6개월 뒤 예측(점선) · 80% 범위. 지수는 지표 패널에서, 예측은 연구 모형 결과에서 온다. */
+function LevelChart({ data, item }: { data: ResearchForecast; item: ResearchRegion }) {
+  const start = monthAfter(data.base_period, 1 - LEVEL_MONTHS)
+  const bundle = useApi(`research-level:${start}`, () => fetchBundleVars(['V001'], start))
+  if (bundle.status === 'loading') return <Loading label="지수의 흐름을 불러오고 있습니다…" lines={3} />
+  if (bundle.status === 'error') return <ErrorBox message={bundle.message ?? ''} onRetry={bundle.reload} />
+  const metric = bundle.data ? metricsFor(bundle.data, 'V001', 'sido').list[0] : undefined
+  const values = metric?.series[item.region] ?? []
+  const at = metric ? metric.periods.indexOf(data.base_period) : -1
+  if (!metric || at < 0 || values[at] == null) return null
+  const from = Math.max(0, at - LEVEL_MONTHS + 1)
+  const past = values.slice(from, at + 1)
+  const tail = forecastTail(item, data.base_period)
+  const shown = tail.shown.length > 0
+  // 예측선과 범위는 마지막 실제값에서 이어 그린다.
+  const ahead = (list: (number | null)[]) => [...past.slice(1).map(() => null), past[past.length - 1], ...list]
+  return (
+    <div style={{ marginTop: 14 }}>
+      <h3>지수 흐름과 전망</h3>
+      <LineChart periods={[...metric.periods.slice(from, at + 1), ...tail.periods]} height={260}
+                 label={`${item.region} 월세통합가격지수 최근 ${LEVEL_MONTHS / 12}년${shown ? `과 ${tail.shown.map((entry) => entry.h).join('·')}개월 뒤 예측` : ''}`}
+                 series={[
+                   { key: 'actual', name: '실제 지수', color: 'var(--series-1)', values: [...past, ...tail.periods.map(() => null)] },
+                   ...(shown ? [{ key: 'predicted', name: '예측 (연구 모형)', color: 'var(--series-1)', values: ahead(tail.point), dashedFrom: 0, sparse: true }] : []),
+                 ]}
+                 range={shown ? { name: '80% 범위', lo: ahead(tail.lo), hi: ahead(tail.hi) } : undefined} nowAt={shown ? past.length - 1 : undefined} />
+      <p className="chart-note">점선은 {tail.shown.map((entry) => `${entry.h}개월 뒤(${month(entry.target_period)})`).join('와 ') || '예측'}의 예측을 잇습니다. 연구 모형은 그 사이 달을 따로 계산하지 않습니다.</p>
     </div>
   )
 }
@@ -100,6 +129,7 @@ function Detail({ data, item, h }: { data: ResearchForecast; item: ResearchRegio
         <div className="tile"><div className="tile-label">{month(data.base_period)} 지수</div><div className="tile-value">{level(item.now)}</div><div className="tile-sub">마지막으로 발표된 달</div></div>
         {item.horizons.map((entry) => <HorizonTile key={entry.h} item={entry} threshold={threshold} />)}
       </div>
+      <LevelChart data={data} item={item} />
       <BacktestChart region={item.region} h={h} item={horizonOf(item, h)} />
       {item.horizons.some((entry) => entry.models) && (
         <details className="fold" style={{ marginTop: 10 }}>
@@ -270,7 +300,7 @@ function Body({ data, region, select, h, setH }: { data: ResearchForecast; regio
   const format = (value: number, name: string) => {
     const found = data.regions.find((entry) => entry.region === name)
     const alert = found ? horizonOf(found, h)?.alert : null
-    return `${signed(value)}${alert === 'up' ? ' ▲' : alert === 'down' ? ' ▼' : ''}`
+    return `${signed(value)}${alertMark(alert)}`
   }
   const item = data.regions.find((entry) => entry.region === region) ?? data.regions[0]
   const published = data.regions.filter((entry) => horizonOf(entry, h)?.published)
@@ -334,7 +364,7 @@ function Body({ data, region, select, h, setH }: { data: ResearchForecast; regio
                     const entry = horizonOf(row, value)
                     if (!entry?.published) return <td key={value} colSpan={3} className="num note">미공개</td>
                     return [
-                      <td key={`${value}-c`} className="num"><b>{signed(entry.change_pct)}</b>{entry.alert === 'up' ? ' ▲' : entry.alert === 'down' ? ' ▼' : ''}</td>,
+                      <td key={`${value}-c`} className="num"><b>{signed(entry.change_pct)}</b>{alertMark(entry.alert)}</td>,
                       <td key={`${value}-r`} className="num">{signed(entry.lo_pct)}~{signed(entry.hi_pct)}</td>,
                       <td key={`${value}-p`} className="num">{percent(entry.p_up)} / {percent(entry.p_down)}</td>,
                     ]
@@ -355,7 +385,6 @@ function Body({ data, region, select, h, setH }: { data: ResearchForecast; regio
         <ul>
           <li><b>연구 모형의 결과입니다.</b> 확정된 전망이 아니며, AI(언어 모델)가 만든 숫자도 아닙니다.</li>
           <li><b>사고팔 시점은 추천하지 않습니다.</b> 판단에 쓸 지표와 그 지표의 지난 성적만 보여 드립니다.</li>
-          <li><b>서비스 모형(3개월)과 따로 계산합니다.</b> 두 모형은 입력과 방법이 달라 숫자가 다를 수 있습니다.</li>
           {data.notes.filter((note) => !note.startsWith('연구 모형의 결과')).map((note) => <li key={note}>{note}</li>)}
         </ul>
         <p className="stamp">

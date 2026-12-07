@@ -1,6 +1,6 @@
 // 홈. 기존 KHMI 홈(frontend/index.html: 질문창 · Overview · KHMI Dashboard · 시도별 가격 상승률)의 구성을 그대로 옮겼다.
 // 그 화면에서 mock 이던 두 곳은 실제 API 에 연결했다:
-//  - Overview(시장 동향 및 전망): 숫자는 /ai/region/facts 와 /ai/forecast(코드 계산), 동향 문장만 /ai/region/brief(AI 가 쓰고 검증 후 제공).
+//  - Overview(시장 동향 및 전망): 숫자는 /ai/region/facts(코드 계산)와 /ai/forecast/research(연구 모형 3·6개월), 동향 문장만 /ai/region/brief(AI 가 쓰고 검증 후 제공).
 //    동향 문장 끝의 정책 문장은 정책 원장에 적힌 최근 대책을 옮긴 것이다 (대책이 가격에 미친 영향은 쓰지 않는다).
 //  - KHMI에게 물어보세요: 질문을 /ask 화면으로 넘긴다
 // 차트의 값은 지표 API(/indicators/bundle) 한 번으로 받는다. 구역마다 따로 불러오므로 하나가 실패해도 나머지는 보인다.
@@ -11,10 +11,11 @@ import { LineChart } from '../components/LineChart'
 import { RankList, SidoMap } from '../components/SidoMap'
 import { Empty, ErrorBox, Loading } from '../components/States'
 import {
-  SIDO, WINDOWS, fetchBundleVars, fetchForecast, fetchLedger, fetchPolicies, fetchRegionBrief, fetchRegionFacts, fetchSignals,
-  type Forecast, type ForecastRegion, type RegionBrief, type RegionFacts, type RegionPolicy, type WindowMonths,
+  SIDO, WINDOWS, fetchBundleVars, fetchLedger, fetchPolicies, fetchRegionBrief, fetchRegionFacts, fetchResearchForecast, fetchSignals,
+  type RegionBrief, type RegionFacts, type RegionPolicy, type ResearchForecast, type ResearchRegion, type WindowMonths,
 } from '../lib/api'
 import { dateDots, fmtAxis, fmtChange, fmtNumber, fmtValue, kstText, periodLabel, signed } from '../lib/format'
+import { ALERT_LABEL, alertMark, forecastTail, horizonOf, publishedOf, regionOf, trendWord } from '../lib/research'
 import { divergingScale } from '../lib/scale'
 import { changeName, changeSeries, dataBase, describe, latestOf, metricsFor, recentPosition, sliceYears, type Bundle, type Metric } from '../lib/series'
 import { useIndicatorView } from '../lib/telemetry'
@@ -28,7 +29,6 @@ const CHART_YEARS = 5 // 홈의 차트가 보여 주는 기간
 const COLORS = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)']
 const MAP_METRICS = [['V002', '매매가격'], ['V026', '전세가격'], [RENT, '월세가격']] as const
 const ASKS = ['서울 월세는 요즘 어때?', '10·15 대책은 앞선 대책과 어떻게 이어져?', '전월세전환율이 뭐야?', '세종 전세는 요즘 어때?']
-const ALERT = { up: ['▲ 급등 경계', 'chip-tight'], mid: ['보통', 'chip-plain'], down: ['▼ 급락 경계', 'chip-ease'] } as const
 
 /** 전년동월 대비를 그리려면 보여 줄 기간(5년)보다 1년 앞의 값이 필요하고, 지표는 한두 달 늦게 공표된다: 7년 전부터 받는다. */
 const startPeriod = () => {
@@ -39,6 +39,7 @@ const startPeriod = () => {
 const topic = (word: string) => `${word}${(word.charCodeAt(word.length - 1) - 0xac00) % 28 ? '은' : '는'}`
 /** 서버가 준 변화율 글자와 같은 모양('+2.0%' · '-0.4%' · '0.0%')으로 맞춘다. */
 const pct = (value: number | null | undefined, digits = 1) => signed(value, digits).replace('−', '-')
+const share = (value: number | null | undefined) => (value == null ? '–' : `${Math.round(value * 100)}%`)
 const toneOf = (value: number | null | undefined) => (value == null || value === 0 ? 'tone-flat' : value > 0 ? 'tone-up' : 'tone-down')
 /** 변화율 차트의 눈금과 값 표기. */
 const changeFormat = (digits: number) => (value: number, axis?: boolean) => (axis ? `${value > 0 ? '+' : ''}${fmtAxis(value)}%` : signed(value, digits))
@@ -112,21 +113,22 @@ function AskBar() {
 
 type ChartView = 'level' | 'yoy'
 
-/** 월세통합가격지수의 최근 5년 흐름과 3개월 예측. 전년동월 대비(YoY, 기본) 또는 지수 그대로 본다. */
-function OutlookChart({ metric, region, item, forecast, view, setView }: {
-  metric: Metric; region: string; item: ForecastRegion | null; forecast: Forecast | null; view: ChartView; setView: (view: ChartView) => void
+/** 월세통합가격지수의 최근 5년 흐름과 연구 모형의 3·6개월 뒤 예측. 전년동월 대비(YoY, 기본) 또는 지수 그대로 본다. */
+function OutlookChart({ metric, region, item, research, view, setView }: {
+  metric: Metric; region: string; item: ResearchRegion | null; research: ResearchForecast | null; view: ChartView; setView: (view: ChartView) => void
 }) {
   const box = useRef<HTMLDivElement>(null)
   useIndicatorView(box, [`${RENT}:sido`], 'index')
   const values = metric.series[region] ?? []
-  // 예측은 예측 기준 월이 지표의 달과 맞을 때만 이어 그린다.
-  const at = item?.published && forecast ? metric.periods.indexOf(forecast.base_period) : -1
-  const withForecast = at >= 0 && values[at] != null
+  // 예측은 예측 기준 월(마지막 공표 지수 달)이 지표의 달과 맞을 때만 이어 그린다.
+  const at = research ? metric.periods.indexOf(research.base_period) : -1
+  const tail = forecastTail(at >= 0 && values[at] != null ? item : null, research?.base_period ?? '')
+  const withForecast = tail.shown.length > 0
   const base = withForecast ? at : values.findLastIndex((value) => value != null)
   if (base < 0) return <p className="chart-empty">이 지역의 월세통합가격지수 자료가 없습니다.</p>
 
   const from = Math.max(0, base - CHART_YEARS * 12 + 1)
-  // 전년동월 대비: 같은 지수의 12개월 전 값으로 나눈다. 예측 구간도 같은 식이다 (예측 지수 ÷ 1년 전 실제 지수 − 1).
+  // 전년동월 대비: 같은 지수의 12개월 전 값으로 나눈다. 예측도 같은 식이다 (예측 지수 ÷ 1년 전 실제 지수 − 1).
   const convert = (value: number | null, index: number) => {
     if (view === 'level' || value == null) return value
     const before = values[index - 12]
@@ -134,19 +136,18 @@ function OutlookChart({ metric, region, item, forecast, view, setView }: {
   }
   const pastPeriods = metric.periods.slice(from, base + 1)
   const past = pastPeriods.map((_, offset) => convert(values[from + offset], from + offset))
-  const path = withForecast && item ? item.path : []
   const blank = Array.from({ length: past.length - 1 }, () => null)
-  // 예측선과 범위는 마지막 실제값에서 이어 그린다.
-  const ahead = (pick: (step: ForecastRegion['path'][number]) => number | null) => [...blank, past[past.length - 1], ...path.map((step, offset) => convert(pick(step), base + 1 + offset))]
-  const predicted = ahead((step) => step.point)
-  const lo = ahead((step) => step.lo)
-  const hi = ahead((step) => step.hi)
-  const periods = [...pastPeriods, ...path.map((step) => step.period)]
+  // 예측선과 범위는 마지막 실제값에서 이어 그린다. 연구 모형은 3·6개월 뒤만 계산하므로 그 사이 달은 비어 있다.
+  const ahead = (list: (number | null)[]) => [...blank, past[past.length - 1], ...list.map((value, offset) => convert(value, base + 1 + offset))]
+  const predicted = ahead(tail.point)
+  const lo = ahead(tail.lo)
+  const hi = ahead(tail.hi)
+  const periods = [...pastPeriods, ...tail.periods]
   const format = view === 'yoy' ? changeFormat(1) : (value: number, axis?: boolean) => (axis ? fmtAxis(value) : value.toFixed(1))
   const text = (value: number | null) => (value == null ? '–' : format(value))
+  const months = tail.shown.map((entry) => entry.h).join('·')
   const span = past.length >= CHART_YEARS * 12 ? `최근 ${CHART_YEARS}년` : `최근 ${past.length}개월`
-  const subtitle = `${view === 'yoy' ? '전년동월 대비 증감률(%)' : '지수'} · 월 · ${span}${withForecast ? ` + 향후 ${path.length}개월 예측` : ''}`
-  const end = periods.length - 1
+  const subtitle = `${view === 'yoy' ? '전년동월 대비 증감률(%)' : '지수'} · 월 · ${span}${withForecast ? ` + ${months}개월 뒤 예측` : ''}`
   return (
     <div ref={box}>
       <div className="chart-tools">
@@ -157,34 +158,48 @@ function OutlookChart({ metric, region, item, forecast, view, setView }: {
         </div>
       </div>
       <LineChart periods={periods} height={270} zeroLine={view === 'yoy'} format={format}
-                 label={`${region} 아파트 월세통합가격지수 ${view === 'yoy' ? '전년동월 대비 증감률' : '지수'}${withForecast ? '과 3개월 예측' : ''}`}
+                 label={`${region} 아파트 월세통합가격지수 ${view === 'yoy' ? '전년동월 대비 증감률' : '지수'}${withForecast ? `과 ${months}개월 뒤 예측` : ''}`}
                  series={[
-                   { key: 'actual', name: '실제값', color: 'var(--series-rent)', values: [...past, ...path.map(() => null)] },
-                   ...(withForecast ? [{ key: 'predicted', name: '예측 (모델 결과)', color: 'var(--series-rent)', values: predicted, dashedFrom: 0 }] : []),
+                   { key: 'actual', name: '실제값', color: 'var(--series-rent)', values: [...past, ...tail.periods.map(() => null)] },
+                   ...(withForecast ? [{ key: 'predicted', name: '예측 (연구 모형)', color: 'var(--series-rent)', values: predicted, dashedFrom: 0, sparse: true }] : []),
                  ]}
                  range={withForecast ? { name: '80% 범위', lo, hi } : undefined} nowAt={withForecast ? past.length - 1 : undefined} />
       <p className="chart-note">
         {periodLabel(metric.periods[base], true)} {text(past[past.length - 1])}
-        {withForecast && ` → ${periodLabel(periods[end], true)} 예측 ${text(predicted[end])} (80% 범위 ${text(lo[end])}~${text(hi[end])})`}
+        {tail.shown.map((entry) => {
+          const index = past.length - 1 + entry.h
+          return ` → ${periodLabel(entry.target_period, true)} 예측 ${text(predicted[index])} (80% 범위 ${text(lo[index])}~${text(hi[index])})`
+        }).join('')}
         {view === 'yoy' && ' · 전년동월 대비는 같은 지수의 12개월 전 값과 견준 증감률입니다.'}
       </p>
-      <p className="chart-note">자료: 한국부동산원 R-ONE, {dataBase(metric)}{withForecast ? ' · 예측: KHMI 예측 모델(지역별로 검증을 통과한 경우에만 공개)' : ''}</p>
+      <p className="chart-note">자료: 한국부동산원 R-ONE, {dataBase(metric)}{withForecast ? ' · 예측: 연구 모형(DFMBA 10차, 지역·기간별로 검증을 통과한 경우에만 공개)' : ''}</p>
     </div>
   )
 }
 
-/** 전망 문장: 예측 모델이 낸 숫자를 그대로 옮긴다. 모델을 거치지 않은 전망은 쓰지 않는다. */
-function outlookSentences(item: ForecastRegion, forecast: Forecast, region: string): string[] {
-  if (!item.published || item.point == null || item.now == null) {
-    return [`${topic(region)} 예측을 공개하지 않습니다. ${item.reason ?? ''}`.trim(), '오른쪽 차트에는 지금까지의 흐름만 보여 드립니다.']
+/** 전망 문장: 연구 모형이 낸 숫자를 그대로 옮긴다. 모델을 거치지 않은 전망은 쓰지 않는다. */
+function outlookSentences(item: ResearchRegion, research: ResearchForecast, region: string): string[] {
+  const shown = publishedOf(item)
+  const withheld = item.horizons.filter((entry) => !entry.published)
+  if (!shown.length || item.now == null) {
+    return [`${topic(region)} 연구 모형의 예측을 공개하지 않습니다. ${withheld[0]?.reason ?? ''}`.trim(), '오른쪽 차트에는 지금까지의 흐름만 보여 드립니다.']
   }
+  const both = shown.length > 1
   const sentences = [
-    `예측 모델이 계산한 ${region}의 ${periodLabel(forecast.target_period, true)} ${forecast.label}는 ${item.point.toFixed(1)}입니다. `
-    + `${periodLabel(forecast.base_period, true)}(${item.now.toFixed(1)}) 대비 ${pct(item.change_pct)}이고, 80% 범위는 ${item.lo?.toFixed(1)}~${item.hi?.toFixed(1)}입니다.`,
-    `지난 검증 기간에 이 지역 예측의 평균 오차는 ${item.backtest.mae?.toFixed(2)}%p로 직전 값 유지(${item.backtest.baseline_mae?.toFixed(2)}%p)보다 작았고, 신뢰도는 ‘${item.confidence}’입니다.`,
+    `연구 모형이 계산한 ${region}의 ${research.label}는 ${shown.map((entry) => `${entry.h}개월 뒤(${periodLabel(entry.target_period, true)}) ${entry.point.toFixed(1)}`).join(', ')}입니다. `
+    + `${periodLabel(research.base_period, true)}(${item.now.toFixed(1)}) 대비 ${both ? '각각 ' : ''}${shown.map((entry) => pct(entry.change_pct)).join(', ')}이고, `
+    + `80% 범위는 ${shown.map((entry) => `${both ? `${entry.h}개월 뒤 ` : ''}${entry.lo?.toFixed(1)}~${entry.hi?.toFixed(1)}`).join(', ')}입니다.`,
   ]
-  if (item.alert === 'up') sentences.push(`3개월 예측 변화율이 +${forecast.rules.alert_up}% 이상이어서 ‘급등 경계’로 표시합니다.`)
-  if (item.alert === 'down') sentences.push(`3개월 예측 변화율이 ${forecast.rules.alert_down}% 이하여서 ‘급락 경계’로 표시합니다.`)
+  const head = shown[0]
+  if (head.backtest.mae != null && head.backtest.baseline_mae != null) {
+    sentences.push(`지난 백테스트에서 이 지역 ${head.h}개월 예측의 평균 오차는 ${head.backtest.mae.toFixed(2)}%p로 직전 값 유지(${head.backtest.baseline_mae.toFixed(2)}%p)보다 작았습니다.`)
+  }
+  const threshold = research.model.event_threshold_pct
+  for (const entry of shown) {
+    if (entry.alert === 'up') sentences.push(`${entry.h}개월 뒤 ${signed(threshold.up ?? 1, 0)} 이상 오를 확률이 ${share(entry.p_up)}여서 ‘급등 경보’로 표시합니다.`)
+    if (entry.alert === 'down') sentences.push(`${entry.h}개월 뒤 ${signed(threshold.down ?? -1, 0)} 이하로 내릴 확률이 ${share(entry.p_down)}여서 ‘급락 경보’로 표시합니다.`)
+  }
+  for (const entry of withheld) sentences.push(`${entry.h}개월 예측은 공개하지 않습니다. ${entry.reason ?? ''}`.trim())
   return sentences
 }
 
@@ -255,7 +270,7 @@ function Evidence({ facts }: { facts: RegionFacts }) {
   )
 }
 
-function Outlook({ series, forecast }: { series: Loaded<Bundle>; forecast: Loaded<Forecast> }) {
+function Outlook({ series, research }: { series: Loaded<Bundle>; research: Loaded<ResearchForecast> }) {
   const [region, setRegion] = useState<string>('서울')
   const [months, setMonths] = useState<WindowMonths>(3)
   const [view, setView] = useState<ChartView>('yoy')
@@ -265,7 +280,9 @@ function Outlook({ series, forecast }: { series: Loaded<Bundle>; forecast: Loade
   const current = <T extends { region: string; window_months: number }>(data: T | null) => (data && data.region === region && data.window_months === months ? data : null)
   const data = current(facts.data)
   const written = current(brief.data)
-  const item = forecast.data?.regions.find((entry) => entry.region === region) ?? null
+  const item = regionOf(research.data, region)
+  const h3 = horizonOf(item, 3)
+  const h6 = horizonOf(item, 6)
   const metric = series.data ? metricsFor(series.data, RENT, 'sido').list[0] : undefined
   const query = `region=${encodeURIComponent(region)}`
 
@@ -307,17 +324,18 @@ function Outlook({ series, forecast }: { series: Loaded<Bundle>; forecast: Loade
                 ) : facts.status === 'error' || facts.status === 'empty' ? <p className="ol-vsub">지표를 받지 못했습니다.</p> : <p className="ol-vsub">계산하는 중…</p>}
               </div>
               <div className="ol-verdict">
-                <p className="ol-vlabel">예측 · 향후 {forecast.data?.horizon ?? 3}개월</p>
-                {item?.published ? (
+                <p className="ol-vlabel">예측 · 3개월 뒤 · 연구 모형</p>
+                {h3?.published && h3.change_pct != null ? (
                   <>
-                    <p className={`ol-vmain ${toneOf(item.change_pct)}`}>
-                      {item.word && <strong>{item.word}</strong>}<span>{pct(item.change_pct)}</span>
-                      {item.alert && item.alert !== 'mid' && <span className={`chip ${ALERT[item.alert][1]}`}>{ALERT[item.alert][0]}</span>}
+                    <p className={`ol-vmain ${toneOf(h3.change_pct)}`}>
+                      <strong>{trendWord(h3.change_pct, 3)}</strong><span>{pct(h3.change_pct)}</span>
+                      {h3.alert && h3.alert !== 'mid' && <span className={`chip ${ALERT_LABEL[h3.alert][1]}`}>{ALERT_LABEL[h3.alert][0]}</span>}
                     </p>
-                    <p className="ol-vsub">80% 범위 {item.lo?.toFixed(1)}~{item.hi?.toFixed(1)} · 신뢰도 {item.confidence}</p>
+                    <p className="ol-vsub">80% 범위 {h3.lo?.toFixed(1)}~{h3.hi?.toFixed(1)} · 6개월 뒤 {h6?.published ? `${pct(h6.change_pct)}${alertMark(h6.alert)}` : '미공개'}</p>
                   </>
-                ) : item ? <><p className="ol-vmain tone-flat"><strong>예측 미공개</strong></p><p className="ol-vsub">검증을 통과하지 못한 지역입니다.</p></>
-                  : forecast.status === 'error' ? <p className="ol-vsub">예측을 받지 못했습니다.</p> : <p className="ol-vsub">계산하는 중…</p>}
+                ) : item ? <><p className="ol-vmain tone-flat"><strong>예측 미공개</strong></p><p className="ol-vsub">{h6?.published ? `6개월 뒤 ${pct(h6.change_pct)}` : '검증을 통과하지 못한 지역입니다.'}</p></>
+                  : research.status === 'empty' ? <p className="ol-vsub">연구 모형 결과가 아직 없습니다.</p>
+                    : research.status === 'error' ? <p className="ol-vsub">예측을 받지 못했습니다.</p> : <p className="ol-vsub">불러오는 중…</p>}
               </div>
             </div>
 
@@ -329,10 +347,11 @@ function Outlook({ series, forecast }: { series: Loaded<Bundle>; forecast: Loade
                   : <Loading label="지표를 문장으로 옮기고, 문장의 숫자를 근거와 대조하고 있습니다…" lines={3} />}
               {written?.note && <p className="note">{written.note}</p>}
 
-              <h4>전망 · 향후 {forecast.data?.horizon ?? 3}개월</h4>
-              {forecast.data && item ? outlookSentences(item, forecast.data, region).map((sentence) => <p key={sentence}>{sentence}</p>)
-                : forecast.status === 'error' ? <p className="note">{forecast.message} <button type="button" className="text-button" onClick={forecast.reload}>다시 시도</button></p>
-                  : <Loading label="예측 모델의 결과를 불러오고 있습니다…" lines={2} />}
+              <h4>전망 · 3·6개월 뒤</h4>
+              {research.data && item ? outlookSentences(item, research.data, region).map((sentence) => <p key={sentence}>{sentence}</p>)
+                : research.status === 'empty' ? <p className="note">연구 모형의 결과가 아직 올라오지 않았습니다. 매일 지표가 바뀌면 다시 계산합니다.</p>
+                  : research.status === 'error' ? <p className="note">{research.message} <button type="button" className="text-button" onClick={research.reload}>다시 시도</button></p>
+                    : <Loading label="연구 모형의 결과를 불러오고 있습니다…" lines={2} />}
             </div>
             <p className="ol-links">
               <Link to={`/region?${query}&months=${months}`} className="more">{region} 지역별 동향 »</Link>
@@ -345,7 +364,7 @@ function Outlook({ series, forecast }: { series: Loaded<Bundle>; forecast: Loade
             {series.status === 'loading' && <Loading label="지수의 흐름을 불러오고 있습니다…" lines={5} />}
             {series.status === 'error' && <ErrorBox message={series.message ?? ''} onRetry={series.reload} />}
             {series.data && (metric
-              ? <OutlookChart metric={metric} region={region} item={item} forecast={forecast.data} view={view} setView={setView} />
+              ? <OutlookChart metric={metric} region={region} item={item} research={research.data} view={view} setView={setView} />
               : <Empty message="월세통합가격지수 자료가 없습니다." />)}
             {(facts.status === 'error' || facts.status === 'empty') && <ErrorBox message={facts.message ?? '지표를 받지 못했습니다.'} onRetry={facts.reload} />}
             {data && <Evidence facts={data} />}
@@ -354,7 +373,7 @@ function Outlook({ series, forecast }: { series: Loaded<Bundle>; forecast: Loade
         <p className="ol-foot">
           동향의 숫자는 공표된 통계에서 서버 코드가 계산하고, AI는 그 숫자를 문장으로 옮기기만 합니다(숫자·부호·기준 월을 근거와 대조해 통과한 문장만 표시).
           정책 문장은 공식 발표를 정리한 정책 원장의 내용을 옮긴 것이며, 대책이 가격에 미친 영향은 다루지 않습니다.
-          전망은 예측 모델의 결과이며 확정된 값이 아닙니다. 이 내용은 참고 자료이며 투자 권유가 아닙니다.
+          전망은 연구 모형(DFMBA 10차)의 결과이며 확정된 값이 아닙니다. 이 내용은 참고 자료이며 투자 권유가 아닙니다.
         </p>
       </article>
     </section>
@@ -521,31 +540,40 @@ function SignalsColumn() {
   )
 }
 
-function ForecastColumn({ forecast }: { forecast: Loaded<Forecast> }) {
-  const data = forecast.data
-  if (forecast.status === 'loading') return <Loading label="예측 모델의 결과를 불러오고 있습니다…" lines={4} />
-  if (!data) return <ErrorBox message={forecast.message ?? ''} onRetry={forecast.reload} />
-  const published = data.regions.filter((item) => item.published && item.change_pct != null).sort((a, b) => (b.change_pct as number) - (a.change_pct as number))
-  const shown = published.length > 6 ? [...published.slice(0, 3), ...published.slice(-2)] : published
+function ForecastColumn({ research }: { research: Loaded<ResearchForecast> }) {
+  const data = research.data
+  if (research.status === 'loading') return <Loading label="연구 모형의 결과를 불러오고 있습니다…" lines={4} />
+  if (research.status === 'empty') return <Empty message="연구 모형의 결과가 아직 올라오지 않았습니다." />
+  if (!data) return <ErrorBox message={research.message ?? ''} onRetry={research.reload} />
+  const s3 = data.summary['3']
+  const s6 = data.summary['6']
+  const rows = data.regions
+    .map((item) => ({ region: item.region, h3: horizonOf(item, 3), h6: horizonOf(item, 6) }))
+    .filter((row) => row.h3?.published && row.h3.change_pct != null)
+    .sort((a, b) => (b.h3?.change_pct as number) - (a.h3?.change_pct as number))
+  const shown = rows.length > 6 ? [...rows.slice(0, 3), ...rows.slice(-2)] : rows
+  const list = (names: string[]) => (names.length ? `(${names.join('·')})` : '')
   return (
     <>
-      <p className="meta-line">아파트 {data.label} | {periodLabel(data.base_period, true)} → {periodLabel(data.target_period, true)}</p>
-      <h4 className="col-headline">급등 경계 {data.summary.up.length}곳{data.summary.up.length ? `(${data.summary.up.join('·')})` : ''}, 급락 경계 {data.summary.down.length}곳{data.summary.down.length ? `(${data.summary.down.join('·')})` : ''}</h4>
+      <p className="meta-line">{data.label} | {periodLabel(data.base_period, true)} → {s3 ? periodLabel(s3.target_period, true) : '–'} · {s6 ? periodLabel(s6.target_period, true) : '–'}</p>
+      <h4 className="col-headline">3개월 급등 경보 {s3?.up.length ?? 0}곳{list(s3?.up ?? [])}, 급락 경보 {s3?.down.length ?? 0}곳{list(s3?.down ?? [])}</h4>
       <table className="table col-table">
-        <caption className="sr-only">3개월 예측 변화가 큰 지역과 작은 지역</caption>
-        <thead><tr><th scope="col">지역</th><th scope="col" className="num">3개월 예측</th><th scope="col" className="num">80% 범위</th><th scope="col">신뢰도</th></tr></thead>
+        <caption className="sr-only">연구 모형의 3개월 예측 변화가 큰 지역과 작은 지역, 그 지역의 6개월 예측과 3개월 급등 확률</caption>
+        <thead><tr><th scope="col">지역</th><th scope="col" className="num">3개월</th><th scope="col" className="num">6개월</th><th scope="col" className="num">급등 확률</th></tr></thead>
         <tbody>
-          {shown.map((item) => (
-            <tr key={item.region}>
-              <th scope="row"><Link to={`/forecast?region=${encodeURIComponent(item.region)}`}>{item.region}</Link></th>
-              <td className="num">{pct(item.change_pct)}{item.alert === 'up' ? ' ▲' : item.alert === 'down' ? ' ▼' : ''}</td>
-              <td className="num">{item.lo?.toFixed(1)}~{item.hi?.toFixed(1)}</td><td>{item.confidence}</td>
+          {shown.map((row) => (
+            <tr key={row.region}>
+              <th scope="row"><Link to={`/forecast?region=${encodeURIComponent(row.region)}`}>{row.region}</Link></th>
+              <td className="num">{pct(row.h3?.change_pct)}{alertMark(row.h3?.alert)}</td>
+              <td className="num">{row.h6?.published ? `${pct(row.h6.change_pct)}${alertMark(row.h6.alert)}` : '미공개'}</td>
+              <td className="num">{share(row.h3?.p_up)}</td>
             </tr>
           ))}
         </tbody>
       </table>
       <p className="chart-note">
-        변화가 큰 3곳과 작은 2곳 · 예측 공개 {data.summary.published}/{data.regions.length}곳. 모델 결과이며 확정된 전망이 아닙니다. 검증에서 직전 값 유지보다 오차가 작았던 지역만 공개합니다.
+        3개월 변화가 큰 3곳과 작은 2곳 · 예측 공개 3개월 {s3?.published ?? 0}/{data.regions.length}곳, 6개월 {s6?.published ?? 0}/{data.regions.length}곳. 급등 확률은 3개월 뒤 +1% 이상 오를 확률입니다.
+        연구 모형(DFMBA 10차) 결과이며 확정된 전망이 아닙니다. 백테스트에서 직전 값 유지보다 오차가 작았던 지역만 공개합니다.
       </p>
     </>
   )
@@ -668,11 +696,11 @@ function PriceMap({ series }: { series: Loaded<Bundle> }) {
 
 export function Home() {
   const series = useApi('home-series', () => fetchBundleVars(HOME_VARS, startPeriod()))
-  const forecast = useApi('forecast', () => fetchForecast())
+  const research = useApi('forecast-research', () => fetchResearchForecast())
   return (
     <div className="wrap home">
       <AskBar />
-      <Outlook series={series} forecast={forecast} />
+      <Outlook series={series} research={research} />
 
       <hr className="rule" />
       <section aria-labelledby="dash-title">
@@ -700,7 +728,7 @@ export function Home() {
       <section aria-labelledby="insight-title">
         <div className="sec-head">
           <h2 className="sec-title" id="insight-title">KHMI Insight</h2>
-          <span className="sec-sub">평소와 다른 움직임 · 3개월 뒤 월세 · 정책 기조</span>
+          <span className="sec-sub">평소와 다른 움직임 · 3·6개월 뒤 월세 · 정책 기조</span>
         </div>
         <div className="home-row even home-box">
           <article className="home-col" aria-labelledby="signal-title">
@@ -709,7 +737,7 @@ export function Home() {
           </article>
           <article className="home-col" aria-labelledby="forecast-title">
             <div className="col-head"><h3 className="col-title" id="forecast-title">예측 지표</h3><Link to="/forecast" className="more">전체 보기 »</Link></div>
-            <ForecastColumn forecast={forecast} />
+            <ForecastColumn research={research} />
           </article>
           <article className="home-col" aria-labelledby="stance-title">
             <div className="col-head"><h3 className="col-title" id="stance-title">정책 기조</h3><Link to="/policy" className="more">정책 기조와 대책 »</Link></div>

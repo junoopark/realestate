@@ -8,6 +8,8 @@ export type ChartSeries = {
   values: (number | null)[]
   /** 이 위치부터는 점선으로 그린다 (예측 구간). */
   dashedFrom?: number
+  /** 값이 몇 달에만 있는 계열 (예: 3·6개월 뒤만 있는 예측): 빈 달을 건너 잇고, 값이 있는 자리에 점을 찍는다. */
+  sparse?: boolean
 }
 
 export type ChartBand = { from: number; to: number; tone: 'full' | 'part' }
@@ -99,13 +101,13 @@ export function LineChart({ periods, series, label, format = defaultFormat, heig
   const y = (value: number) => M.top + (1 - (value - y0) / (y1 - y0)) * PH
   const base = M.top + PH
 
-  const path = (values: (number | null)[], from: number, to: number) => {
+  const path = (values: (number | null)[], from: number, to: number, bridge = false) => {
     let drawing = false
     let d = ''
     for (let index = Math.max(0, from); index < Math.min(to, count); index++) {
       const value = values[index]
       if (value == null) {
-        drawing = false
+        if (!bridge) drawing = false
         continue
       }
       // 계단 꼴: 먼저 옆으로 가고 그다음 위아래로 움직인다 (값이 바뀐 달에 꺾인다).
@@ -211,10 +213,13 @@ export function LineChart({ periods, series, label, format = defaultFormat, heig
             const solidEnd = Math.min(item.dashedFrom ?? count, pAt ?? count)
             return (
               <g key={item.key}>
-                <path d={path(item.values, 0, solidEnd)} fill="none" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" style={{ stroke: item.color }} />
+                <path d={path(item.values, 0, solidEnd, item.sparse)} fill="none" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" style={{ stroke: item.color }} />
                 {solidEnd < count && (
-                  <path d={path(item.values, Math.max(solidEnd - 1, 0), count)} fill="none" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" strokeDasharray="5 4" style={{ stroke: item.color }} />
+                  <path d={path(item.values, Math.max(solidEnd - 1, 0), count, item.sparse)} fill="none" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" strokeDasharray="5 4" style={{ stroke: item.color }} />
                 )}
+                {item.sparse && item.values.map((value, index) => (value == null || (nowAt != null && index <= nowAt) ? null : (
+                  <circle key={index} cx={x(index)} cy={y(value)} r={3} strokeWidth={1.5} style={{ fill: 'var(--surface)', stroke: item.color }} />
+                )))}
               </g>
             )
           })}
