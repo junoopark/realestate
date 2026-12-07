@@ -1,4 +1,5 @@
-// 부동산 데이터 › 예측 지표. 아파트 월세(월세통합가격지수)의 3개월 뒤 값을 예측 모델 결과로 보여 준다.
+// 부동산 데이터 › 예측 지표. 아파트 월세(월세통합가격지수)의 앞날을 예측 모델 결과로 보여 준다.
+// 두 모델을 섞지 않고 골라 본다: 서비스 모형(3개월, 이 파일) · 연구 모형(3·6개월, ForecastResearch.tsx · ?model=research).
 // 숫자는 모두 서버의 예측 모델(코드)이 계산한다. AI 는 이 숫자를 만들지 않는다.
 // 직전 값 유지보다 오차가 작다고 검증된 지역만 예측을 공개하고, 아닌 지역은 그 사실과 지금까지의 흐름만 보여 준다.
 import { Link, useSearchParams } from 'react-router-dom'
@@ -10,6 +11,7 @@ import { fetchForecast, isSido, type Forecast as ForecastData, type ForecastRegi
 import { kstText, periodLabel, signed } from '../lib/format'
 import { divergingScale } from '../lib/scale'
 import { useApi } from '../lib/useApi'
+import { ResearchForecastView, type ResearchH } from './ForecastResearch'
 
 const ALERT = { up: ['▲ 급등 경계', 'chip-tight'], mid: ['보통', 'chip-plain'], down: ['▼ 급락 경계', 'chip-ease'] } as const
 const percent = (value: number | null | undefined) => (value == null ? '–' : `${Math.round(value * 100)}%`)
@@ -265,26 +267,55 @@ function Body({ data, region, select }: { data: ForecastData; region: string; se
   )
 }
 
+/** 서비스 모형(3개월, 서버가 계산)의 화면. 연구 모형으로 바꾸면 이 요청은 하지 않는다. */
+function ServiceForecast({ region, select }: { region: string; select: (region: string) => void }) {
+  const forecast = useApi('forecast', () => fetchForecast())
+  return (
+    <>
+      {forecast.status === 'loading' && <div className="card"><Loading label="예측 모델을 계산하고 있습니다. 처음에는 몇 초 걸립니다…" lines={5} /></div>}
+      {forecast.status === 'error' && <div className="card"><ErrorBox message={forecast.message ?? ''} onRetry={forecast.reload} /></div>}
+      {forecast.data && (forecast.data.regions.length ? <Body data={forecast.data} region={region} select={select} />
+        : <div className="card"><Empty message="예측을 만들 자료가 없습니다." /></div>)}
+    </>
+  )
+}
+
 export function Forecast() {
   const [params, setParams] = useSearchParams()
-  const forecast = useApi('forecast', () => fetchForecast())
   const region = isSido(params.get('region')) ? (params.get('region') as string) : '서울'
+  const research = params.get('model') === 'research'
+  const h: ResearchH = params.get('h') === '6' ? 6 : 3
+  // 주소에 지역 · 모형 · 기간을 남겨 링크로 같은 화면을 열 수 있게 한다. 기본값(서울 · 서비스 모형 · 3개월)은 주소에서 뺀다.
+  const update = (next: { region?: string; research?: boolean; h?: ResearchH }) => {
+    const state = { region, research, h, ...next }
+    const query: Record<string, string> = { region: state.region }
+    if (state.research) query.model = 'research'
+    if (state.research && state.h !== 3) query.h = String(state.h)
+    setParams(query, { replace: true })
+  }
+  const select = (name: string) => update({ region: name })
   return (
     <>
       <div className="page-head">
         <div className="wrap">
           <div>
             <h1>예측 지표</h1>
-            <p>17개 시도의 아파트 월세가 3개월 뒤 어느 수준일지를 예측 모델 결과로 보여 줍니다. 한 숫자 대신 80% 범위와 신뢰도, 급등·급락 경보를 함께 봅니다.</p>
+            <p>17개 시도의 아파트 월세가 앞으로 어느 수준일지를 예측 모델 결과로 보여 줍니다. 한 숫자 대신 80% 범위와 급등·급락 경보, 지난 성적을 함께 봅니다.</p>
           </div>
         </div>
       </div>
       <SubNav of="data" />
       <div className="wrap section stack">
-        {forecast.status === 'loading' && <div className="card"><Loading label="예측 모델을 계산하고 있습니다. 처음에는 몇 초 걸립니다…" lines={5} /></div>}
-        {forecast.status === 'error' && <div className="card"><ErrorBox message={forecast.message ?? ''} onRetry={forecast.reload} /></div>}
-        {forecast.data && (forecast.data.regions.length ? <Body data={forecast.data} region={region} select={(name) => setParams({ region: name }, { replace: true })} />
-          : <div className="card"><Empty message="예측을 만들 자료가 없습니다." /></div>)}
+        <div className="row" style={{ flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
+          <div className="seg" role="group" aria-label="예측 모델">
+            <button type="button" aria-pressed={!research} onClick={() => update({ research: false })}>서비스 모형 · 3개월</button>
+            <button type="button" aria-pressed={research} onClick={() => update({ research: true })}>연구 모형 · 3·6개월</button>
+          </div>
+          <p className="note" style={{ margin: 0 }}>
+            {research ? '경제변수 47개를 쓰는 머신러닝 앙상블(DFMBA 10차 연구). 매일 지표가 바뀌면 다시 계산합니다.' : '과거 시험에서 오차가 가장 작았던 계산식 하나. 서버가 지표로 바로 계산합니다.'}
+          </p>
+        </div>
+        {research ? <ResearchForecastView region={region} select={select} h={h} setH={(value) => update({ h: value })} /> : <ServiceForecast region={region} select={select} />}
       </div>
     </>
   )
