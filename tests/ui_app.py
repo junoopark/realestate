@@ -38,19 +38,32 @@ def basic_flow(page):
     for who in ("정책 담당자", "기관 투자자", "월세 투자자", "이사를 앞둔"):
         expect(page.get_by_text(who)).to_have_count(0)
     overview = page.locator("section[aria-labelledby='outlook-title']")
-    expect(overview.locator(".ol-title")).to_have_text("서울 · 최근 3개월 동향 및 전망")
+    expect(overview.locator(".ol-title")).to_have_text("서울 월세 · 최근 3개월 동향 및 전망")
     expect(overview.locator(".ol-verdict strong").first).to_be_visible(timeout=SLOW)      # 동향 평가 (코드가 계산)
     expect(overview.locator(".ol-verdict strong").nth(1)).to_be_visible(timeout=SLOW)     # 예측 (예측 모델 결과)
     expect(overview.locator(".ol-text p").first).to_be_visible(timeout=SLOW)              # 검증한 문장
-    # 월세통합가격지수 차트: 전년동월 대비(YoY)가 먼저 보이고(최근 5년), 지수로 바꿀 수 있다
+    # 월세는 실제 전월 대비와 예측 구간의 월평균을 구분하고, 급등락 확률도 제공한다.
     chart = overview.locator(".ol-right")
     expect(chart.locator(".chart-plot")).to_be_visible(timeout=SLOW)
-    expect(chart.locator(".chart-title")).to_contain_text("전년동월 대비 증감률(%) · 월 · 최근 5년")
-    expect(chart.get_by_text(re.compile(r"\d{4}년 \d+월 [+−-]\d+\.\d% → \d{4}년 \d+월 예측 [+−-]\d+\.\d%"))).to_be_visible()
+    expect(chart.get_by_role("button", name="전월 대비(MoM)")).to_have_attribute("aria-pressed", "true")
+    expect(chart.locator(".chart-title")).to_contain_text("전월 대비 증감률(%) · 월 · 최근 5년")
+    expect(chart.locator(".chart-bars rect").first).to_be_visible()
+    expect(chart.locator(".chart-note", has_text="월평균").first).to_be_visible()
+    chart.get_by_role("button", name="급등락 확률").click()
+    expect(chart.locator(".prob-track").first).to_be_visible()
     chart.get_by_role("button", name="지수", exact=True).click()
     expect(chart.locator(".chart-title")).to_contain_text("지수 · 월")
     chart.get_by_role("button", name="전년동월 대비(YoY)").click()
     expect(chart.locator(".chart-title")).to_contain_text("전년동월 대비 증감률(%)")
+    expect(chart.get_by_text(re.compile(r"\d{4}년 \d+월 [+−-]\d+\.\d% → \d{4}년 \d+월 예측 [+−-]\d+\.\d%"))).to_be_visible()
+    for focus in ("매매", "전세"):
+        overview.get_by_role("button", name=focus, exact=True).click()
+        expect(chart.locator(".chart-title")).to_contain_text(f"아파트 {focus}가격지수")
+        expect(overview.locator(".ol-vmain strong").first).to_be_visible(timeout=SLOW)
+        expect(overview.get_by_role("link", name="예측 자세히")).to_have_count(0)
+        expect(chart.get_by_role("button", name="급등락 확률")).to_have_count(0)
+        expect(chart.locator(".chart-title")).not_to_contain_text("예측")
+    overview.get_by_role("button", name="월세", exact=True).click()
     # KHMI Dashboard: 가격(전월 대비가 먼저) · 주요 금리 · 정책 세 칸
     dash = page.locator("section[aria-labelledby='dash-title']")
     expect(dash.locator(".col-title")).to_have_text(["주택시장 가격 동향", "주요 금리 동향", "주요 정책 동향"])
@@ -59,15 +72,15 @@ def basic_flow(page):
     # 지역과 기간을 바꾸면 제목과 숫자가 따라 바뀐다 (1 · 3 · 6 · 12 · 24개월)
     overview.get_by_label("지역").select_option("세종")
     overview.get_by_role("button", name="24개월").click()
-    expect(overview.locator(".ol-title")).to_have_text("세종 · 최근 24개월 동향 및 전망")
-    expect(overview.locator(".ol-vlabel").first).to_have_text("동향 평가 · 최근 24개월")
+    expect(overview.locator(".ol-title")).to_have_text("세종 월세 · 최근 24개월 동향 및 전망")
+    expect(overview.locator(".ol-vlabel").first).to_have_text("동향 · 최근 24개월")
     expect(overview.locator(".ol-verdict strong").first).to_be_visible(timeout=SLOW)
     page.screenshot(path=str(OUT / "home-overview.png"), full_page=True)
     # 홈의 질문 칸 → KHMI에게 묻기
     page.get_by_label("KHMI에게 질문하기").fill("서울 월세 앞으로 오를까?")
     page.get_by_role("button", name="질문 보내기").click()
     expect(page).to_have_url(re.compile(r"/ask\?q="))
-    expect(page.locator(".answer-head .chip", has_text="전망은 예측 모델 결과로만")).to_be_visible(timeout=SLOW)
+    expect(page.locator(".answer-head .chip", has_text="예측 결과")).to_be_visible(timeout=SLOW)
     # 부동산 데이터 › 시장 특이점
     nav = page.locator("#site-nav")
     nav.get_by_role("button", name="부동산 데이터 하위 메뉴 열기").click()
@@ -136,7 +149,7 @@ def region_flow(page):
     if table.count():
         expect(table).to_have_count(17)
         expect(page.locator("section[aria-labelledby='research-model-title'] .steps > li")).to_have_count(5)   # 접어 둔 '예측 방법과 지난 성적' 안의 계산 다섯 단계
-        page.get_by_role("button", name="6개월 뒤").click()
+        page.get_by_role("button", name="향후 6개월", exact=True).click()
         expect(page.get_by_role("heading", name="지역별 6개월 예측 변화")).to_be_visible()
         assert "h=6" in page.url
 
@@ -158,7 +171,7 @@ def other_screens(page):
     expect(page.locator(".item-card").first).to_be_visible(timeout=SLOW)
     page.goto(BASE + "/ask")
     page.get_by_role("button", name="서울 월세 앞으로 오를까?").click()                    # 전망 질문: 모델을 부르지 않고 예측 모델 결과만
-    expect(page.locator(".answer-head .chip", has_text="전망은 예측 모델 결과로만")).to_be_visible(timeout=SLOW)
+    expect(page.locator(".answer-head .chip", has_text="예측 결과")).to_be_visible(timeout=SLOW)
     expect(page.locator(".answer .source")).not_to_have_count(0)
     page.goto(BASE + "/learn")
     expect(page.locator(".term")).to_have_count(36, timeout=SLOW)

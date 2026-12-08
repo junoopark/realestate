@@ -53,7 +53,7 @@ const PRINCIPLES = [
 const MENUS: { name: string; text: string; links: [string, string][] }[] = [
   { name: 'Home', text: '지역과 기간을 고르면 동향과 전망이 바로 나옵니다. 가격·금리·정책 동향, 시장 특이점, 예측, 정책 기조, 시도별 상승률 지도와 질문 칸이 한 화면에 있습니다.', links: [['첫 화면', '/']] },
   { name: '부동산 데이터', text: '지표를 직접 보는 화면과, 지역을 분석해 주는 화면이 있습니다.', links: [['지표 대시보드', '/dashboard'], ['지역별 동향', '/region'], ['지역 비교', '/region/compare'], ['지역 검토 보고서', '/region/report'], ['시장 특이점', '/signals'], ['예측 지표', '/forecast']] },
-  { name: '부동산 정책', text: '공식 발표를 모아 둔 화면과, 정책을 분석해 주는 화면이 있습니다.', links: [['주요 정책 정리', '/policy/news'], ['새 발표 모니터링', '/policy/news?tab=monitor'], ['정책 히스토리', '/policy/history'], ['정책 기조와 대책', '/policy'], ['규제지역 지도', '/policy/zones'], ['KHMI에게 묻기', '/ask']] },
+  { name: '부동산 정책', text: '공식 발표를 모아 둔 화면과, 정책을 분석해 주는 화면이 있습니다.', links: [['새 발표 모니터링', '/policy/news?tab=monitor'], ['주요 정책 정리', '/policy/news'], ['정책 히스토리', '/policy/history'], ['정책 기조와 대책', '/policy'], ['규제지역 지도', '/policy/zones'], ['KHMI에게 묻기', '/ask']] },
   { name: 'About', text: '서비스 설명과 배움 자료입니다.', links: [['부동산 기초', '/learn'], ['이용 통계', '/usage']] },
 ]
 
@@ -97,8 +97,8 @@ const POLICY_SCREENS: ReactNode[][] = [
     '6시간마다 자동 · 일부는 팀 검토'],
   [<Link key="history" to="/policy/history">정책 히스토리</Link>,
     '최근 10년의 정책 전환점 27건',
-    '자동 수집이 아닙니다. 팀이 공식 발표를 읽고 시장의 규칙을 바꾼 대책을 골라 발표일 순으로 정리했습니다. 모든 대책을 담은 목록은 아닙니다.',
-    '팀이 직접 정리'],
+    '팀이 공식 발표를 읽고 시장의 규칙을 바꾼 대책을 발표일 순으로 정리합니다. 검토 기간 이후에 나온 발표 중 제도 변경을 언급한 자동 요약은 연혁 후보로 따로 보여 줍니다.',
+    '전환점은 팀 검토 · 최근 후보는 자동'],
   [<Link key="ledger" to="/policy">정책 기조와 대책</Link>,
     '주요 대책 8건의 내용과 정책 기조 지수',
     '팀이 대책마다 대상·시점·조건을 원문으로 확인해 정리한 정책 원장입니다. 홈과 지역별 동향의 정책 문장도 이 원장에서 가져옵니다.',

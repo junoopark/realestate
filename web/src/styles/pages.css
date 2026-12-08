@@ -452,7 +452,11 @@ input.ask-input:focus-visible { outline: none; }   /* 포커스 테두리는 폼
 
 /* ── 지역 비교 표 · 열지도 보조 ───────────────────────────── */
 .compare-table td.num { position: relative; }
-.data-bar { position: absolute; right: 2px; top: 7px; bottom: 7px; max-width: calc(100% - 4px); background: var(--selected); border-radius: 3px; z-index: 0; }
+.data-bar-track { position: absolute; inset: 7px 2px; pointer-events: none; }
+.data-bar-track i { position: absolute; inset-block: 0; left: 0; background: var(--selected); border-radius: 2px; }
+.data-bar-track:not([data-direction='level'])::after { content: ''; position: absolute; inset-block: -2px; left: 50%; border-left: 1px solid var(--line-strong); }
+.data-bar-track[data-direction='positive'] i { left: 50%; background: var(--div-p1); }
+.data-bar-track[data-direction='negative'] i { left: auto; right: 50%; background: var(--div-n1); }
 .compare-table td.num > span:last-child { position: relative; z-index: 1; }
 .compare-table tbody th { position: sticky; left: 0; background: var(--surface); z-index: 2; white-space: nowrap; }
 .compare-table tr.is-on > th { background: var(--selected); }

@@ -12,7 +12,7 @@ import { matches } from '../lib/text'
 import { useApi } from '../lib/useApi'
 
 const TABS = [
-  ['briefs', '주요 정책 정리', '국토교통부·금융위원회·행정안전부의 공식 발표를 6시간마다 수집해 주택 관련 발표를 고르고, 원문의 핵심 문장을 발췌합니다.'],
+  ['briefs', '주요 정책 정리', '새 발표 중 제목에 주택 관련 주제와 정책 조치가 함께 나오면 자동으로 골라 원문에서 최대 세 문장을 발췌합니다. 팀이 직접 정리한 발표에는 ‘검토 자료’를 표시합니다.'],
   ['monitor', '새 발표 모니터링', '기관의 발표 목록에서 주택·임대차·대출 낱말이 걸린 새 발표를 6시간마다 모읍니다. 내용을 검토하기 전의 후보 목록입니다.'],
 ] as const
 const SOURCE_KIND: Record<string, string> = { official_html: '공식 발표 본문', official_pdf: '공식 첨부 PDF', rss_excerpt: '기관 RSS에 제공된 설명문' }

@@ -13,29 +13,39 @@ type Extra = { key: string; label: string; note: string; period: string | null; 
 const MAX_PICK = 3
 
 function Table({ table, extras, columns, picked, toggle }: { table: RegionsTable; extras: Extra[]; columns: string[]; picked: string[]; toggle: (region: string) => void }) {
-  const [sort, setSort] = useState<{ key: string; down: boolean }>({ key: columns[0], down: true })
-  const key = columns.includes(sort.key) || extras.some((extra) => extra.key === sort.key) ? sort.key : columns[0]
+  const [sort, setSort] = useState<{ key: string; down: boolean } | null>({ key: columns[0], down: true })
+  const key = sort && (columns.includes(sort.key) || extras.some((extra) => extra.key === sort.key)) ? sort.key : null
   const shown = columns.map((column) => table.columns.find((item) => item.key === column)).filter((item): item is TableColumn => !!item)
   const valueOf = (region: string, column: string) => extras.find((extra) => extra.key === column)?.values[region] ?? table.rows.find((row) => row.region === region)?.values[column] ?? null
-  const rows = [...table.rows].sort((a, b) => {
+  const rows = !key || !sort ? table.rows : [...table.rows].sort((a, b) => {
     const left = valueOf(a.region, key)
     const right = valueOf(b.region, key)
     if (left == null || right == null) return left == null ? (right == null ? 0 : 1) : -1 // 값이 없는 지역은 아래로
     return sort.down ? right - left : left - right
   })
-  const numbers = rows.map((row) => valueOf(row.region, key)).filter((value): value is number => value != null)
+  const numbers = key ? rows.map((row) => valueOf(row.region, key)).filter((value): value is number => value != null) : []
   const maxAbs = Math.max(...numbers.map(Math.abs), 0) || 1
+  const kind = shown.find((item) => item.key === key)?.kind
+  const diverges = kind === 'pct' || kind === 'diff' || key === 'net_migration' || key?.startsWith('forecast') || numbers.some((value) => value < 0)
+  const bar = (column: string, value: number | null | undefined) => {
+    if (key !== column || value == null) return null
+    const direction = diverges ? (value < 0 ? 'negative' : 'positive') : 'level'
+    return <span className="data-bar-track" data-direction={direction} aria-hidden="true">
+      <i style={{ width: `${(Math.abs(value) / maxAbs) * (diverges ? 50 : 100)}%` }} />
+    </span>
+  }
   const head = (column: string, label: string, title: string) => (
-    <th key={column} scope="col" className="num" aria-sort={key === column ? (sort.down ? 'descending' : 'ascending') : undefined}>
-      <button type="button" className="sort" aria-pressed={key === column} title={title} onClick={() => setSort({ key: column, down: key === column ? !sort.down : true })}>
-        {label}{key === column ? (sort.down ? ' ▼' : ' ▲') : ''}
+    <th key={column} scope="col" className="num" aria-sort={key === column ? (sort?.down ? 'descending' : 'ascending') : undefined}>
+      <button type="button" className="sort" aria-pressed={key === column} title={title}
+              onClick={() => setSort(key === column && !sort?.down ? null : { key: column, down: key !== column })}>
+        {label}{key === column ? (sort?.down ? ' ▼' : ' ▲') : ''}
       </button>
     </th>
   )
   return (
     <div className="table-scroll">
       <table className="table compare-table">
-        <caption className="sr-only">17개 시도 비교 표. 머리글을 누르면 그 지표로 정렬합니다.</caption>
+        <caption className="sr-only">17개 시도 비교 표. 머리글을 누르면 내림차순, 오름차순, 기본 순서로 바뀝니다.</caption>
         <thead>
           <tr>
             <th scope="col">견주기</th>
@@ -55,7 +65,7 @@ function Table({ table, extras, columns, picked, toggle }: { table: RegionsTable
                   const value = row.values[column.key]
                   return (
                     <td key={column.key} className="num" title={row.ranks[column.key] ? `17개 시도 중 ${row.ranks[column.key]}위 · ${row.periods[column.key] ?? ''}` : (row.periods[column.key] ?? '')}>
-                      {column.key === key && value != null && <span className="data-bar" aria-hidden="true" style={{ width: `${(Math.abs(value) / maxAbs) * 100}%` }} />}
+                      {bar(column.key, value)}
                       <span>{row.display[column.key]}</span>
                     </td>
                   )
@@ -64,7 +74,7 @@ function Table({ table, extras, columns, picked, toggle }: { table: RegionsTable
                   const value = extra.values[row.region]
                   return (
                     <td key={extra.key} className="num">
-                      {extra.key === key && value != null && <span className="data-bar" aria-hidden="true" style={{ width: `${(Math.abs(value) / maxAbs) * 100}%` }} />}
+                      {bar(extra.key, value)}
                       <span>{extra.display[row.region] ?? '–'}</span>
                     </td>
                   )

@@ -121,7 +121,7 @@ class UsageReceiptOut(BaseModel):
 
 class RegionHeadlineOut(BaseModel):
     word: str = Field(description="코드가 월평균 변화율로 정한 한 낱말 평가: 큰 폭 상승 · 상승 · 완만한 상승 · 보합 · 완만한 하락 · 하락 · 큰 폭 하락")
-    now: str = Field(description="월세통합가격지수 현재 값")
+    now: str = Field(description="선택한 가격지수의 현재 값")
     change: str = Field(description="최근 N개월 변화율 (예: '+2.1%')")
     direction: int = Field(description="변화율의 부호: 1 · 0 · -1")
     monthly: str = Field(description="월평균 변화율")
@@ -167,11 +167,15 @@ class RegionPolicyOut(BaseModel):
     fact: str = Field(description="이 대책을 담은 사실 번호 (P2 또는 P3)")
 
 
+PriceFocus = Literal["rent", "jeonse", "sale"]
+
+
 class RegionFactsOut(BaseModel):
     """지역 브리핑의 숫자와 정책 사실. 숫자는 서버 코드가 지표 API 값으로 계산하고, 정책은 정책 원장에서 읽는다 (LLM 을 부르지 않는다)."""
     region: str
     window_months: int
-    period: str = Field(description="월세통합가격지수 기준 월")
+    focus: PriceFocus = "rent"
+    period: str = Field(description="선택한 가격지수 기준 월")
     headline: RegionHeadlineOut
     rows: list[RegionRowOut]
     facts: list[FactOut]
@@ -195,6 +199,7 @@ class BriefUsageOut(BaseModel):
 class RegionBriefOut(BaseModel):
     """지역 동향 문장. source='llm' 이면 검사를 통과한 AI 문장, 'rule' 이면 규칙으로 만든 문장이다."""
     region: str
+    focus: PriceFocus = "rent"
     window_months: int
     period: str
     sentences: list[BriefSentenceOut]

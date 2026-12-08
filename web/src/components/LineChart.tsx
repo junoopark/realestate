@@ -27,6 +27,8 @@ type Props = {
   format?: (value: number, axis?: boolean) => string
   height?: number
   zeroLine?: boolean
+  /** 월별 값을 0에서 시작하는 막대로 그린다. 예측에서 계산한 계열은 muted로 구분한다. */
+  bars?: boolean
   /** 이 위치부터는 잠정값: 점선으로 잇고 옅은 바탕을 깐다. */
   provisionalAt?: number
   unitLabel?: string
@@ -44,8 +46,6 @@ type Props = {
   stepped?: boolean
   tooltipNote?: (index: number) => string | null
   table?: boolean
-  /** 선 대신 0에서 시작하는 막대로 그린다 (예: 전월 대비 증감률). 계열이 하나일 때 쓴다. */
-  bars?: boolean
 }
 
 /** 그릴 자리의 실제 너비(px). 차트를 이 너비로 그려 글자가 화면 크기와 상관없이 같은 크기로 보이게 한다. */
@@ -65,7 +65,7 @@ function useWidth() {
 const defaultFormat = (value: number, axis?: boolean) => (axis ? fmtAxis(value) : value.toFixed(1))
 
 /** 같은 축을 쓰는 계열들의 꺾은선. 마우스·터치·키보드로 시점을 고르면 그 시점의 모든 계열 값을 보여 준다. */
-export function LineChart({ periods, series, label, format = defaultFormat, height, zeroLine, provisionalAt, unitLabel, bands, events, range, nowAt, reference, stepped, tooltipNote, table = true, bars = false }: Props) {
+export function LineChart({ periods, series, label, format = defaultFormat, height, zeroLine, bars = false, provisionalAt, unitLabel, bands, events, range, nowAt, reference, stepped, tooltipNote, table = true }: Props) {
   const [hover, setHover] = useState<number | null>(null)
   const [plot, measured] = useWidth()
   const count = periods.length
@@ -101,11 +101,10 @@ export function LineChart({ periods, series, label, format = defaultFormat, heig
   const PH = H - M.top - M.bottom
   const y0 = ticks[0]
   const y1 = ticks[ticks.length - 1]
-  const x = (index: number) => M.left + (index / (count - 1)) * PW
+  const slot = PW / (bars ? count : count - 1)
+  const x = (index: number) => M.left + (index + (bars ? 0.5 : 0)) * slot
   const y = (value: number) => M.top + (1 - (value - y0) / (y1 - y0)) * PH
   const base = M.top + PH
-  // 막대 너비: 달 간격의 70% (적어도 1px)
-  const barWidth = Math.max(1, (PW / Math.max(1, count - 1)) * 0.7)
 
   const path = (values: (number | null)[], from: number, to: number, bridge = false) => {
     let drawing = false
@@ -155,7 +154,7 @@ export function LineChart({ periods, series, label, format = defaultFormat, heig
     const box = event.currentTarget.ownerSVGElement?.getBoundingClientRect()
     if (!box) return
     const position = ((event.clientX - box.left) / box.width) * W
-    setHover(Math.max(0, Math.min(count - 1, Math.round(((position - M.left) / PW) * (count - 1)))))
+    setHover(Math.max(0, Math.min(count - 1, Math.round((position - x(0)) / slot))))
   }
   const move = (event: KeyboardEvent<HTMLDivElement>) => {
     const current = hover ?? count - 1
@@ -217,17 +216,17 @@ export function LineChart({ periods, series, label, format = defaultFormat, heig
           {range && <path d={rangePath()} fill="var(--range)" />}
           {nowAt != null && <line x1={x(nowAt)} x2={x(nowAt)} y1={M.top} y2={base} stroke="var(--muted)" strokeWidth={1} />}
           {hover != null && <line x1={x(hover)} x2={x(hover)} y1={M.top} y2={base} stroke="var(--ink-3)" strokeWidth={1} />}
-          {bars && series.map((item) => (
-            <g key={item.key}>
-              {item.values.map((value, index) => (value == null ? null : (
-                <rect key={index} x={Math.max(M.left, x(index) - barWidth / 2)} width={Math.min(barWidth, W - M.right - Math.max(M.left, x(index) - barWidth / 2))}
-                      y={Math.min(y(value), y(0))} height={Math.max(0.5, Math.abs(y(value) - y(0)))}
-                      style={{ fill: item.color, stroke: item.muted ? item.color : 'none' }} strokeDasharray={item.muted ? '2 2' : undefined}
-                      opacity={(item.muted ? 0.4 : 0.9) * (hover == null || hover === index ? 1 : 0.65)} />
-              )))}
-            </g>
-          ))}
-          {!bars && series.map((item) => {
+          {series.map((item) => {
+            if (bars) {
+              const width = slot * 0.7
+              return <g key={item.key} className="chart-bars" style={{ fill: item.color, stroke: item.muted ? item.color : 'none' }} strokeDasharray={item.muted ? '2 2' : undefined}>
+                {item.values.map((value, index) => value == null ? null : (
+                  <rect key={periods[index]} x={x(index) - width / 2} width={width}
+                        y={Math.min(y(value), y(0))} height={Math.max(0.5, Math.abs(y(value) - y(0)))}
+                        opacity={(item.muted ? 0.4 : 0.9) * (hover == null || hover === index ? 1 : 0.65)} />
+                ))}
+              </g>
+            }
             const solidEnd = Math.min(item.dashedFrom ?? count, pAt ?? count)
             return (
               <g key={item.key}>

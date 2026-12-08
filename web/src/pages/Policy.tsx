@@ -37,7 +37,7 @@ function Stance({ ledger }: { ledger: Ledger }) {
   return (
     <div className="grid-3">
       <section className="card stance" aria-labelledby="stance-title">
-        <p className="card-sub" id="stance-title">정책 기조 지수 · {stance.base_note}</p>
+        <p className="card-sub" id="stance-title">정책 기조 지수 · 기준선 100</p>
         <p className="stance-now"><strong>{stance.now}</strong><span className="chip chip-tight">{stance.label}</span><span>{stance.summary}</span></p>
         <div className="gauge" role="img" aria-label={`50부터 150까지의 눈금에서 지금은 ${stance.now}입니다. 100보다 높으면 강화, 낮으면 완화입니다.`}><i style={{ left: `${position}%` }} /></div>
         <div className="gauge-scale" aria-hidden="true"><span>50 · 완화</span><span>100</span><span>강화 · 150</span></div>
@@ -245,12 +245,12 @@ function Trend({ ledger, pick }: { ledger: Ledger; pick: (id: string) => void })
   return (
     <section className="card" id="trend" aria-labelledby="trend-title" style={{ scrollMarginTop: 16 }}>
       <h2 id="trend-title">2016년 이후 정책 기조</h2>
-      <p className="card-sub">{stance.rule_note}</p>
+      <p className="card-sub">팀이 공식 발표에서 대출·세제·청약·임대차 규칙의 변화를 확인합니다. 2016년 1월 50점에서 시작해 규칙 하나를 강화하면 5점을 더하고 완화하면 5점을 뺍니다. 예를 들어 2017년 8·2 대책은 규칙 세 개를 강화해 65점에서 80점이 됐습니다.</p>
       <LineChart periods={periods} series={[{ key: 'stance', name: '정책 기조 지수 (전국)', color: 'var(--title)', values }]} stepped height={280}
-                 format={(value) => String(Math.round(value))} reference={{ value: 100, label: stance.base_note }} events={labelled}
-                 label="2016년 1월부터의 전국 정책 기조 지수. 100은 2016년 이후 평균 수준입니다."
+                 format={(value) => String(Math.round(value))} reference={{ value: 100, label: '기준선 100' }} events={labelled}
+                 label="2016년 1월부터의 전국 정책 기조 지수. 시작값은 50, 비교 기준선은 100입니다."
                  tooltipNote={(index) => stance.events.filter((event) => indexOf(event.date) === index).map((event) => event.title).join(' / ') || null} />
-      <p className="chart-note">{stance.scale_note} 지수는 대책이 나온 달에만 바뀝니다. 세로선에 이름을 적은 것은 지수를 크게 움직인 대책입니다.</p>
+      <p className="chart-note">100은 강화·완화 수준을 비교하기 위해 정한 기준선입니다. 공급 확대와 임차인 보호는 사건 목록에 따로 표시하고, 규제지역 지정·해제는 규제지역 지도에서 다룹니다.</p>
       <details className="fold" open>
         <summary>대책 {events.length}건 (최신순) · 눌러서 내용 보기</summary>
         <div className="pill-row">

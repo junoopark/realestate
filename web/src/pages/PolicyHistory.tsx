@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { SubNav } from '../components/Layout'
 import { Empty, ErrorBox, Loading } from '../components/States'
-import { fetchHistory, type HistoryEvent } from '../lib/api'
+import { fetchHistory, fetchPolicies, type HistoryEvent } from '../lib/api'
 import { recordUsage } from '../lib/telemetry'
 import { matches } from '../lib/text'
 import { useApi } from '../lib/useApi'
@@ -14,6 +14,35 @@ const DIRECTIONS: Record<string, [string, string]> = {
   tighten: ['규제 강화', 'chip-tight'], ease: ['규제 완화', 'chip-ease'], supply: ['공급 확대', 'chip-supply'], protect: ['주거·임차인 보호', 'chip-protect'], stabilize: ['금융 안정', 'chip-plain'],
 }
 const dots = (date: string) => date.replaceAll('-', '.')
+
+function RecentCandidates({ after }: { after: string }) {
+  const briefs = useApi('policies', fetchPolicies)
+  const candidates = (briefs.data?.policies ?? [])
+    .filter((policy) => policy.review_status === 'automatic' && policy.published_at > after
+      && /개정|입법예고|신설|도입|폐지|시행|강화|완화|인하|인상|상향|하향|지정|해제/.test(policy.title))
+    .sort((a, b) => b.published_at.localeCompare(a.published_at) || a.title.localeCompare(b.title, 'ko'))
+
+  return (
+    <details className="card fold-card section">
+      <summary>최근 연혁 후보 · 자동 선별</summary>
+      <p className="note">{dots(after)} 이후 주요 정책 자동 요약 중 제목에 개정·도입·완화 같은 표현이 있는 발표를 모았습니다. 날짜는 발표일이며, 시행일과 적용 범위는 원문에서 확인할 수 있습니다.</p>
+      {briefs.status === 'loading' && <Loading label="최근 발표를 불러오고 있습니다…" lines={2} />}
+      {briefs.status === 'error' || briefs.data?.storage.available === false
+        ? <ErrorBox message="자동 수집한 발표를 불러오지 못했습니다." onRetry={briefs.reload} />
+        : candidates.length > 0
+          ? <ul className="news-list">
+              {candidates.map((policy) => (
+                <li key={policy.id}>
+                  <span className="meta"><time dateTime={policy.published_at}>{dots(policy.published_at)}</time> · {policy.agency}</span>
+                  <a href={policy.source_url} target="_blank" rel="noreferrer">{policy.title} ↗</a>
+                  <p>{policy.summary}</p>
+                </li>
+              ))}
+            </ul>
+          : briefs.status !== 'loading' && <Empty message="조건에 맞는 최근 발표가 없습니다." />}
+    </details>
+  )
+}
 
 function EventCard({ event }: { event: HistoryEvent }) {
   const target = `history:${event.id}`
@@ -59,7 +88,7 @@ export function PolicyHistory() {
         <div className="wrap">
           <div>
             <h1>정책 히스토리</h1>
-            <p>2016년 이후 주요 주택정책의 전환점을 공식 발표로 확인해 정리했습니다. 발표일 기준이며, 지금 적용되는 규정의 목록은 아닙니다.</p>
+            <p>2016년 이후 주택정책의 전환점을 팀이 공식 자료로 확인해 정리했습니다. 이후 발표는 연혁 후보에서 볼 수 있습니다.</p>
           </div>
           <Link to="/policy" className="button">정책 기조 지수로 보기 →</Link>
         </div>
@@ -70,6 +99,7 @@ export function PolicyHistory() {
         {history.status === 'error' && <div className="card section"><ErrorBox message={history.message ?? ''} onRetry={history.reload} /></div>}
         {data && (
           <>
+            <RecentCandidates after={data.period_end} />
             <div className="filters">
               <div role="group" aria-label="시기">
                 <span className="group-label">시기</span>

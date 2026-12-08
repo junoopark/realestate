@@ -115,7 +115,7 @@ function Body({ report, waiting }: { report: Report; waiting: boolean }) {
             <div className="tile-sub">{zone.text}</div>
           </div>
           <div className="tile">
-            <div className="tile-label">정책 기조 지수 · 100 = 2016년 이후 평균</div>
+            <div className="tile-label">정책 기조 지수 · 2016년 1월 시작값 50</div>
             <div className="tile-value">{report.policy.stance.now ?? '–'} <small style={{ fontSize: 13 }}>{report.policy.stance.label}</small></div>
             <div className="tile-sub">{report.policy.stance.note} · 전국 공통</div>
           </div>

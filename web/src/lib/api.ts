@@ -1,6 +1,7 @@
 // 서버 호출 한 곳. 화면은 같은 출처의 /api/… 만 부른다 (개발: Vite 프록시, 배포: Vercel rewrite).
 // LLM 키는 서버에만 있고 이 파일에는 주소와 응답 모양만 있다.
 import type { Bundle } from './series'
+import type { PriceFocus } from './priceIndices'
 
 export const SIDO = ['서울', '부산', '대구', '인천', '광주', '대전', '울산', '세종', '경기', '강원', '충북', '충남', '전북', '전남', '경북', '경남', '제주'] as const
 export type Sido = (typeof SIDO)[number]
@@ -108,6 +109,7 @@ export type RegionSource = { var: string; label: string; source: string; source_
 export type RegionPolicy = { id: string; short: string; name: string; date: string; status: string; direct: boolean; applies: string; fact: string }
 export type RegionFacts = {
   region: string
+  focus?: PriceFocus
   window_months: number
   period: string
   headline: { word: string; now: string; change: string; direction: number; monthly: string; rank: number; of: number; average: string }
@@ -131,14 +133,20 @@ export type Written = {
   usage: Usage | null
   generated_at: string
 }
-export type RegionBrief = Written & { region: string; window_months: number; period: string }
+export type RegionBrief = Written & { region: string; focus?: PriceFocus; window_months: number; period: string }
 
-export const fetchRegionFacts = (region: string, months: number, signal?: AbortSignal) =>
-  getJson<RegionFacts>('/ai/region/facts', { region, months }, { signal })
+async function regionData<T extends RegionBrief | RegionFacts>(path: string, region: string, months: number, focus: PriceFocus, signal?: AbortSignal, timeoutMs?: number) {
+  const data = await getJson<T>(path, { region, months, focus: focus === 'rent' ? undefined : focus }, { signal, timeoutMs })
+  if ((data.focus ?? 'rent') !== focus) throw new ApiError('server', '선택한 가격지수의 동향 자료를 받지 못했습니다.')
+  return data
+}
+
+export const fetchRegionFacts = (region: string, months: number, signal?: AbortSignal, focus: PriceFocus = 'rent') =>
+  regionData<RegionFacts>('/ai/region/facts', region, months, focus, signal)
 
 // 모델을 최대 두 번 부를 수 있어(각 20초 한도) 넉넉히 기다린다.
-export const fetchRegionBrief = (region: string, months: number, signal?: AbortSignal) =>
-  getJson<RegionBrief>('/ai/region/brief', { region, months }, { signal, timeoutMs: 60_000 })
+export const fetchRegionBrief = (region: string, months: number, signal?: AbortSignal, focus: PriceFocus = 'rent') =>
+  regionData<RegionBrief>('/ai/region/brief', region, months, focus, signal, 60_000)
 
 // ── /ai/ask (AI 챗봇) ────────────────────────────────────────────────────
 

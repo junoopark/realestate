@@ -11,16 +11,12 @@ import {
   type RegionBrief, type RegionFacts, type RegionsTable, type ResearchForecast,
 } from '../lib/api'
 import { periodLabel, signed } from '../lib/format'
+import { PRICE_INDICES, type PriceFocus } from '../lib/priceIndices'
 import { ALERT_LABEL, publishedOf, regionOf } from '../lib/research'
 import { divergingScale } from '../lib/scale'
 import { sliceYears, type Bundle } from '../lib/series'
 import { useApi, type Loaded } from '../lib/useApi'
 
-const MEASURES = [
-  { var: 'V001', key: 'rent', column: 'rent_yoy', name: '월세', color: 'var(--series-rent)' },
-  { var: 'V026', key: 'jeonse', column: 'jeonse_yoy', name: '전세', color: 'var(--series-jeonse)' },
-  { var: 'V002', key: 'sale', column: 'sale_yoy', name: '매매', color: 'var(--series-sale)' },
-] as const
 const RANGES = [['2', '2년'], ['5', '5년'], ['all', '2016년부터']] as const
 
 const monthLong = (period: string) => periodLabel(period, true)
@@ -31,7 +27,9 @@ function BriefCard({ facts, brief }: { facts: RegionFacts; brief: Loaded<RegionB
   const head = facts.headline
   const policyCount = facts.facts.filter((fact) => fact.id.startsWith('P')).length   // 정책 원장에서 온 사실 (P1~P3)
   // 조건을 바꾼 직후에는 brief 가 아직 이전 조건의 문장일 수 있다. 숫자와 조건이 같은 문장만 보여 준다.
-  const result = brief.data?.region === facts.region && brief.data.window_months === facts.window_months ? brief.data : null
+  const result = brief.data?.region === facts.region && brief.data.window_months === facts.window_months
+    && (brief.data.focus ?? 'rent') === (facts.focus ?? 'rent') ? brief.data : null
+  const measure = PRICE_INDICES.find((item) => item.key === (facts.focus ?? 'rent')) ?? PRICE_INDICES[0]
 
   return (
     <section className="card" aria-labelledby="brief-title">
@@ -45,7 +43,7 @@ function BriefCard({ facts, brief }: { facts: RegionFacts; brief: Loaded<RegionB
 
       <div className="tiles">
         <div className="tile">
-          <div className="tile-label">동향 평가 · 월세통합가격지수</div>
+          <div className="tile-label">동향 평가 · {measure.title}</div>
           <div className="tile-value">{head.word} {head.change}</div>
           <div className="tile-sub">월평균 {head.monthly} · {head.of}개 시도 중 {head.rank}위</div>
         </div>
@@ -149,13 +147,16 @@ function FlowChart({ region, bundle }: { region: string; bundle: Loaded<Bundle> 
   const [range, setRange] = useState<(typeof RANGES)[number][0]>('all')
   const ledger = useApi('ledger', () => fetchLedger())
   const zones = useApi('zones', () => fetchZones())
-  const metrics = MEASURES.flatMap((measure) => {
+  const metrics = PRICE_INDICES.flatMap((measure) => {
     const metric = bundle.data?.metrics.find((item) => item.var === measure.var && item.scope === 'sido' && item.series[region])
     return metric ? [{ ...measure, metric }] : []
   })
-  const base = metrics[0]?.metric
-  const sliced = base ? sliceYears(base.periods, metrics.map((item) => item.metric.series[region]), range === 'all' ? Infinity : Number(range)) : null
-  const periods = sliced?.periods ?? []
+  const allPeriods = [...new Set(metrics.flatMap(({ metric }) => metric.periods))].sort()
+  const aligned = metrics.map(({ metric }) => {
+    const values = new Map(metric.periods.map((period, index) => [period, metric.series[region][index]]))
+    return allPeriods.map((period) => values.get(period) ?? null)
+  })
+  const { periods, rows } = sliceYears(allPeriods, aligned, range === 'all' ? Infinity : Number(range))
   const indexOf = (month: string) => periods.indexOf(month)
   // 정책 기조 지수를 크게 움직인 대책만 표시한다 (원장에 차트용 이름이 있는 8건. 너무 많으면 읽을 수 없다).
   const events = (ledger.data?.stance.events ?? []).filter((event) => event.counted && event.label)
@@ -191,10 +192,10 @@ function FlowChart({ region, bundle }: { region: string; bundle: Loaded<Bundle> 
       {bundle.status === 'loading' && <Loading label="지수를 불러오고 있습니다…" lines={4} />}
       {bundle.status === 'error' && <ErrorBox message={bundle.message ?? ''} onRetry={bundle.reload} />}
       {bundle.data && metrics.length === 0 && <Empty message="이 지역의 가격지수 자료가 없습니다." />}
-      {sliced && metrics.length > 0 && (
+      {metrics.length > 0 && (
         <>
           <LineChart periods={periods} height={300} label={`${region} 매매·전세·월세 가격지수`}
-                     series={metrics.map((item, index) => ({ key: item.key, name: item.name, color: item.color, values: sliced.rows[index] }))}
+                     series={metrics.map((item, index) => ({ key: item.key, name: item.name, color: item.color, values: rows[index] }))}
                      events={events} bands={bands} tooltipNote={(index) => regText(shareAt(periods[index]))} />
           <div className="map-legend">
             <span><i style={{ background: 'var(--band)' }} />규제지역: 시군구 절반 넘음</span>
@@ -211,9 +212,9 @@ function FlowChart({ region, bundle }: { region: string; bundle: Loaded<Bundle> 
 }
 
 /** 17개 시도 가운데 어디쯤인지: 지도와 순위. */
-function CompareBlock({ region, table, onSelect }: { region: string; table: Loaded<RegionsTable>; onSelect: (region: string) => void }) {
-  const [measure, setMeasure] = useState<(typeof MEASURES)[number]['key']>('rent')
-  const picked = MEASURES.find((item) => item.key === measure) ?? MEASURES[0]
+function CompareBlock({ region, focus, table, onSelect }: { region: string; focus: PriceFocus; table: Loaded<RegionsTable>; onSelect: (region: string) => void }) {
+  const [measure, setMeasure] = useState(focus)
+  const picked = PRICE_INDICES.find((item) => item.key === measure) ?? PRICE_INDICES[0]
   const column = table.data?.columns.find((item) => item.key === picked.column)
   const values = Object.fromEntries((table.data?.rows ?? []).map((row) => [row.region, row.values[picked.column]]))
   const scale = divergingScale(Object.values(values))
@@ -226,7 +227,7 @@ function CompareBlock({ region, table, onSelect }: { region: string; table: Load
           <p className="card-sub">{picked.name} 가격지수 1년 변화{column?.period ? ` · ${monthLong(column.period)} 기준` : ''} · 지도나 순위에서 지역을 누르면 바뀝니다</p>
         </div>
         <div className="seg" role="group" aria-label="지표">
-          {MEASURES.map((item) => <button key={item.key} type="button" aria-pressed={measure === item.key} onClick={() => setMeasure(item.key)}>{item.name}</button>)}
+          {PRICE_INDICES.map((item) => <button key={item.key} type="button" aria-pressed={measure === item.key} onClick={() => setMeasure(item.key)}>{item.name}</button>)}
         </div>
       </div>
       {table.status === 'loading' && <Loading label="17개 시도 자료를 불러오고 있습니다…" lines={4} />}
@@ -247,14 +248,17 @@ export function Region() {
   const [params, setParams] = useSearchParams()
   const region = isSido(params.get('region')) ? (params.get('region') as string) : '서울'
   const months = WINDOWS.find((value) => String(value) === params.get('months')) ?? 3
-  const choose = (next: { region?: string; months?: number }) =>
-    setParams({ region: next.region ?? region, months: String(next.months ?? months) }, { replace: true })
+  const focus = PRICE_INDICES.find((item) => item.key === params.get('focus'))?.key ?? 'rent'
+  const choose = (next: { region?: string; months?: number; focus?: PriceFocus }) =>
+    setParams({ region: next.region ?? region, months: String(next.months ?? months), focus: next.focus ?? focus }, { replace: true })
 
-  const facts = useApi(`facts:${region}:${months}`, (signal) => fetchRegionFacts(region, months, signal))
-  const brief = useApi(`brief:${region}:${months}`, (signal) => fetchRegionBrief(region, months, signal))
-  const bundle = useApi('region-series', () => fetchBundleVars(['V001', 'V026', 'V002'], '2016-01'))
+  const facts = useApi(`facts:${region}:${months}:${focus}`, (signal) => fetchRegionFacts(region, months, signal, focus))
+  const brief = useApi(`brief:${region}:${months}:${focus}`, (signal) => fetchRegionBrief(region, months, signal, focus))
+  const bundle = useApi('region-series', () => fetchBundleVars(PRICE_INDICES.map((item) => item.var), '2016-01'))
   const research = useApi('forecast-research', () => fetchResearchForecast())
   const table = useApi('regions-table', () => fetchRegionsTable())
+  const data = facts.data?.region === region && facts.data.window_months === months && (facts.data.focus ?? 'rent') === focus ? facts.data : null
+  const pending = !data && (facts.status === 'loading' || facts.refreshing)
 
   return (
     <>
@@ -281,29 +285,35 @@ export function Region() {
               {WINDOWS.map((value) => <button key={value} type="button" aria-pressed={value === months} onClick={() => choose({ months: value })}>{value}개월</button>)}
             </div>
           </div>
+          <div role="group" aria-labelledby="price-focus-label">
+            <span id="price-focus-label" className="group-label">동향 지표</span>
+            <div className="seg">
+              {PRICE_INDICES.map((item) => <button key={item.key} type="button" aria-pressed={focus === item.key} onClick={() => choose({ focus: item.key })}>{item.name}</button>)}
+            </div>
+          </div>
           <p className="filters-note">기간은 동향 평가에 적용되고, 표의 변화는 1년 전과 비교합니다.</p>
         </div>
 
         <div className="section grid-2">
           <div className="stack">
-            {facts.status === 'loading' && <div className="card"><Loading label="지표를 불러오고 있습니다…" lines={4} /></div>}
+            {pending && <div className="card"><Loading label="지표를 불러오고 있습니다…" lines={4} /></div>}
             {facts.status === 'error' && <div className="card"><ErrorBox message={facts.message ?? ''} onRetry={() => { facts.reload(); brief.reload() }} /></div>}
             {facts.status === 'empty' && <div className="card"><Empty message={facts.message ?? ''} /></div>}
-            {facts.data && (
+            {data && (
               <div className={facts.refreshing ? 'refreshing' : undefined}>
-                <BriefCard key={`${facts.data.region}:${facts.data.window_months}`} facts={facts.data} brief={brief} />
+                <BriefCard key={`${region}:${months}:${focus}`} facts={data} brief={brief} />
               </div>
             )}
-            <ForecastCard region={region} research={research} />
+            {focus === 'rent' && <ForecastCard region={region} research={research} />}
           </div>
 
           <section className="card" aria-labelledby="table-title">
-            <h2 id="table-title">{facts.data?.region ?? region} 주요 지표</h2>
+            <h2 id="table-title">{region} 주요 지표</h2>
             <p className="card-sub">현재 값, 1년 변화, 17개 시도 중 순위</p>
-            {facts.status === 'loading' && <Loading label="지표를 불러오고 있습니다…" lines={6} />}
+            {pending && <Loading label="지표를 불러오고 있습니다…" lines={6} />}
             {facts.status === 'error' && <ErrorBox message={facts.message ?? ''} onRetry={facts.reload} />}
             {facts.status === 'empty' && <Empty message={facts.message ?? ''} />}
-            {facts.data && (
+            {data && (
               <div className={facts.refreshing ? 'refreshing' : undefined}>
                 <div className="table-scroll">
                   <table className="table">
@@ -317,7 +327,7 @@ export function Region() {
                       </tr>
                     </thead>
                     <tbody>
-                      {facts.data.rows.map((row) => (
+                      {data.rows.map((row) => (
                         <tr key={row.key}>
                           <th scope="row" title={row.label}>{row.name}</th>
                           <td className="period">{row.period.replace('-', '.')}</td>
@@ -329,7 +339,7 @@ export function Region() {
                     </tbody>
                   </table>
                 </div>
-                <ul className="table-note">{facts.data.notes.map((note) => <li key={note}>{note}</li>)}</ul>
+                <ul className="table-note">{data.notes.map((note) => <li key={note}>{note}</li>)}</ul>
                 <p style={{ marginTop: 12 }} className="row">
                   <Link to={`/region/report?region=${encodeURIComponent(region)}`} className="button">이 지역 검토 보고서 만들기 →</Link>
                   <Link to="/dashboard" className="button">전체 지표 보기</Link>
@@ -341,7 +351,7 @@ export function Region() {
 
         <div className="section stack">
           <FlowChart region={region} bundle={bundle} />
-          <CompareBlock region={region} table={table} onSelect={(name) => choose({ region: name })} />
+          <CompareBlock key={focus} region={region} focus={focus} table={table} onSelect={(name) => choose({ region: name })} />
         </div>
       </div>
     </>

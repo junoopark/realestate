@@ -375,6 +375,25 @@ def test_without_a_key_the_service_still_answers():
     assert result["source"] == "rule" and result["attempts"] == 0 and "설정" in result["note"]
 
 
+@pytest.mark.parametrize(("focus", "var", "label", "change"), [
+    ("jeonse", "V026", "아파트 전세가격지수", "-0.6%"),
+    ("sale", "V002", "아파트 매매가격지수", "0.0%"),
+])
+def test_focus_selects_the_headline_and_its_verified_sentences(local_database, focus, var, label, change):
+    from app.main import app
+    with TestClient(app) as client:
+        params = {"region": "서울", "months": 3, "focus": focus}
+        facts = client.get("/api/ai/region/facts", params=params).json()
+        assert facts["focus"] == focus and facts["rows"][0]["var"] == var and facts["headline"]["change"] == change
+        assert all(label in fact["text"] for fact in facts["facts"][:3])
+        assert client.get("/api/ai/region/brief").json()["focus"] == "rent"
+        written = client.get("/api/ai/region/brief", params=params).json()
+        assert written["focus"] == focus and label in written["sentences"][0]["text"]
+        evidence = rb.region_facts("서울", 3, focus=focus)
+        assert rb.check([rb.BriefSentence(**sentence) for sentence in written["sentences"]], evidence["facts"]) == []
+        assert client.get("/api/ai/region/facts", params={"focus": "invalid"}).status_code == 422
+
+
 def test_endpoints(local_database, monkeypatch):
     from app.main import app
     fake_llm(monkeypatch, GOOD)

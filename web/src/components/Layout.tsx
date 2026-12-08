@@ -4,7 +4,7 @@ import { AuthSlot } from './AuthSlot'
 import { setTheme, useTheme } from '../lib/theme'
 
 type Child = { to: string; label: string; hint?: string; end?: boolean }
-type Group = { title: string; children: Child[] }
+type Group = { title: string; analysis?: boolean; children: Child[] }
 type Item = { key: 'home' | 'data' | 'policy' | 'about'; to: string; label: string; end?: boolean; also?: string[]; groups?: Group[] }
 
 // 6개 동인의 이름. 데이터사전(data/drivers.json)과 같은 값이며, 사전 전체는 대시보드를 열 때만 받는다.
@@ -25,7 +25,7 @@ const MENU: Item[] = [
         children: [{ to: '/dashboard', label: 'Overview', hint: '동인별 대표 지표', end: true }, ...DRIVERS.map(([id, label]) => ({ to: `/dashboard/${id}`, label }))],
       },
       {
-        title: '지역 분석 · 예측',
+        title: '지역 분석 · 예측', analysis: true,
         children: [
           { to: '/region', label: '지역별 동향', hint: '한 지역의 지표 요약과 흐름', end: true },
           { to: '/region/compare', label: '지역 비교', hint: '17개 시도를 같은 기준으로' },
@@ -37,18 +37,18 @@ const MENU: Item[] = [
     ],
   },
   {
-    key: 'policy', to: '/policy/news', label: '부동산 정책', also: ['/policy', '/ask'],
+    key: 'policy', to: '/policy/news?tab=monitor', label: '부동산 정책', also: ['/policy', '/ask'],
     groups: [
       {
         title: '정책 발표',
         children: [
-          { to: '/policy/news', label: '주요 정책 정리', hint: '공식 발표의 핵심 문장' },
           { to: '/policy/news?tab=monitor', label: '새 발표 모니터링', hint: '6시간마다 수집' },
+          { to: '/policy/news', label: '주요 정책 정리', hint: '공식 발표의 핵심 문장' },
           { to: '/policy/history', label: '정책 히스토리', hint: '최근 10년 전환점' },
         ],
       },
       {
-        title: '정책 분석',
+        title: '정책 분석', analysis: true,
         children: [
           { to: '/policy', label: '정책 기조와 대책', hint: '기조 지수와 대책별 점검', end: true },
           { to: '/policy/zones', label: '규제지역 지도', hint: '지정 · 해제 이력' },
@@ -137,7 +137,7 @@ function Header() {
                     </button>
                     <div className={`nav-menu${index >= MENU.length - 2 ? ' end' : ''}${item.groups.length > 1 ? ' wide' : ''}`} id={`menu-${item.key}`}>
                       {item.groups.map((group) => (
-                        <div key={group.title} className="nav-group" role="group" aria-label={group.title || item.label}>
+                        <div key={group.title} className="nav-group" data-analysis={group.analysis || undefined} role="group" aria-label={group.title || item.label}>
                           {group.title && <p className="nav-group-title">{group.title}</p>}
                           <ul>
                             {group.children.map((child) => (
@@ -233,11 +233,11 @@ export function SubNav({ of }: { of: 'data' | 'policy' | 'about' }) {
       <div className="wrap">
         {groups.map((group) => (all || group === here
           ? (
-            <span key={group.title} className="subnav-group">
+            <span key={group.title} className="subnav-group" data-analysis={group.analysis || undefined}>
               {group.children.map((child) => <Link key={child.to} to={child.to} aria-current={isCurrent(child, location) ? 'page' : undefined}>{child.label}</Link>)}
             </span>
           )
-          : <span key={group.title} className="subnav-group"><Link to={group.children[0].to} className="subnav-jump">{group.title} →</Link></span>
+          : <span key={group.title} className="subnav-group" data-analysis={group.analysis || undefined}><Link to={group.children[0].to} className="subnav-jump">{group.title} →</Link></span>
         ))}
       </div>
     </nav>
