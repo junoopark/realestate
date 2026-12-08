@@ -15,7 +15,7 @@ const SUGGESTED = [
   '서울 월세 앞으로 오를까?',
   '지금 서울에서 집 사도 될까?',
 ]
-const KIND_LABEL: Record<string, string> = { policy: '주요 정책', ledger: '정책 기조와 대책', history: '정책 연혁', era: '시기 구분', term: '용어', guide: '절차·지표', indicator: '지역 지표', forecast: '예측' }
+const KIND_LABEL: Record<string, string> = { policy: '주요 정책', brief: '새 발표 · 원문 발췌', ledger: '정책 기조와 대책', history: '정책 연혁', era: '시기 구분', term: '용어', guide: '절차·지표', indicator: '지역 지표', forecast: '예측' }
 const MAX_LENGTH = 300
 
 type Turn = { id: number; question: string; status: 'loading' | 'done' | 'error' | 'stopped'; result?: AskResult; message?: string }

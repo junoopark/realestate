@@ -1,7 +1,7 @@
 """RAG 색인 대상 — 검토한 정책 자료(JSON)를 검색 단위(청크)로 나눈다.
 
-원자료는 네 가지다: 주요 정책(policies) · 최근 10년 정책 연혁(policy-history) · 부동산 기초(knowledge) ·
-정책 원장(policy-ledger, '정책 기조와 대책' 화면의 대책).
+원자료는 네 가지다: 주요 정책(policies, 자동 수집한 공식 발표의 원문 발췌 포함) · 최근 10년 정책 연혁(policy-history) ·
+부동산 기초(knowledge) · 정책 원장(policy-ledger, '정책 기조와 대책' 화면의 대책).
 모두 팀이 공식 원문을 읽고 정리한 자료이며, 청크마다 공식 원문 주소를 붙인다(발표 원문 전체를 색인한 것은 아니다).
 글자 수로 자르지 않고 뜻 단위로 나눈다: 청크 하나는 정책 한 건의 요약, 용어 하나, 절차 한 단계처럼 한 가지 내용만 담는다.
 그래야 답의 근거 번호가 한 가지 사실을 가리키고, 답 속 숫자를 근거와 대조할 수 있다.
@@ -30,17 +30,22 @@ def _chunk(chunk_id, doc_id, kind, title, text, *, agency=None, published_at=Non
 
 
 def policy_chunks(content: dict) -> list[dict]:
-    """주요 정책 한 건 → 두 청크: (요약·핵심 내용) 과 (적용 시점·유의점)."""
+    """주요 정책 한 건 → 두 청크: (요약·핵심 내용) 과 (적용 시점·유의점).
+
+    자동 수집한 공식 발표의 원문 발췌(review_status="automatic")는 종류를 brief 로 따로 둔다:
+    화면에서 사람이 검토한 자료와 구분해 보여 주기 위해서다.
+    """
     chunks = []
     for policy in content.get("policies", []):
+        kind = "brief" if policy.get("review_status") == "automatic" else "policy"
         meta = {"agency": policy.get("agency"), "published_at": policy.get("published_at"),
                 "source_url": policy.get("original_source_url") or policy.get("source_url"),
                 "source_name": policy.get("source_name") or policy.get("agency")}
         head = f"{policy['title']} ({policy.get('agency')}, {korean_date(policy.get('published_at'))} 발표, 상태: {policy.get('status')})"
-        chunks.append(_chunk(f"policy:{policy['id']}#summary", policy["id"], "policy", policy["title"],
+        chunks.append(_chunk(f"policy:{policy['id']}#summary", policy["id"], kind, policy["title"],
                              f"{head}\n분야: {policy.get('category')}\n요약: {policy.get('summary')}\n{_lines(policy.get('highlights'))}", **meta))
         effective = korean_date(policy.get("effective_date")) or "시행일이 따로 정해지지 않았습니다."
-        chunks.append(_chunk(f"policy:{policy['id']}#apply", policy["id"], "policy", policy["title"],
+        chunks.append(_chunk(f"policy:{policy['id']}#apply", policy["id"], kind, policy["title"],
                              f"{head}\n시행: {effective} {policy.get('effective_note') or ''}\n상태 설명: {policy.get('status_note') or ''}\n"
                              f"영향 경로: {policy.get('impact_path') or ''}\n확인할 점:\n{_lines(policy.get('risk_points'))}", **meta))
     return chunks
