@@ -101,8 +101,8 @@ export function RegionCompare() {
       const target = data.summary[String(h)]?.target_period ?? null
       const entries = data.regions.map((item) => [item.region, horizonOf(item, h)] as const)
       extras.push({
-        key: `forecast${h}`, label: `월세 ${h}개월 예측`, period: target,
-        note: `${target ? periodLabel(target, true) : `${h}개월 뒤`}까지의 월세지수 예측 변화(▲▼ 급등·급락 경보). 정확도가 충분하지 않은 지역은 '미공개'입니다.`,
+        key: `forecast${h}`, label: `월세 향후 ${h}개월 예측`, period: target,
+        note: `${target ? periodLabel(target, true) : `향후 ${h}개월`}까지의 월세지수 예측 변화(▲▼ 급등·급락 경보). 정확도가 충분하지 않은 지역은 '미공개'입니다.`,
         values: Object.fromEntries(entries.map(([region, entry]) => [region, entry?.published ? (entry.change_pct ?? null) : null])),
         display: Object.fromEntries(entries.map(([region, entry]) => [region, entry?.published ? `${signed(entry.change_pct)}${alertMark(entry.alert)}` : '미공개'])),
       })

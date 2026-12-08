@@ -18,7 +18,7 @@ export const publishedOf = (region: ResearchRegion | null | undefined) =>
 
 /**
  * 변화율을 한 낱말로. backend/app/services/trend.py 의 trend_word 와 같은 눈금이다(월평균 변화율, 소수 둘째 자리로 반올림).
- * 홈의 '동향 평가'와 '예측'이 같은 말로 읽히게 한다.
+ * 홈의 '동향'과 '전망'이 같은 말로 읽히게 한다.
  */
 const STEPS: [number, string][] = [[0.8, '큰 폭 상승'], [0.3, '상승'], [0.08, '완만한 상승'], [-0.08, '보합'], [-0.3, '완만한 하락'], [-0.8, '하락']]
 export function trendWord(change: number, months: number): string {
