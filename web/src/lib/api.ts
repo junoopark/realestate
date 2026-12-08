@@ -136,7 +136,9 @@ export type Written = {
 export type RegionBrief = Written & { region: string; focus?: PriceFocus; window_months: number; period: string }
 
 async function regionData<T extends RegionBrief | RegionFacts>(path: string, region: string, months: number, focus: PriceFocus, signal?: AbortSignal, timeoutMs?: number) {
-  const data = await getJson<T>(path, { region, months, focus: focus === 'rent' ? undefined : focus }, { signal, timeoutMs })
+  // 지표 선택을 지원하기 전 API가 전세·매매 요청에도 반환했던 월세 응답과 CDN 캐시를 구분한다.
+  const params = focus === 'rent' ? { region, months } : { region, months, focus, v: 2 }
+  const data = await getJson<T>(path, params, { signal, timeoutMs })
   if ((data.focus ?? 'rent') !== focus) throw new ApiError('server', '선택한 가격지수의 동향 자료를 받지 못했습니다.')
   return data
 }
