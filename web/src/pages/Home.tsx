@@ -832,6 +832,9 @@ export function Home() {
       </section>
 
       <hr className="rule" />
+      <PriceMap series={series} />
+
+      <hr className="rule" />
       <section aria-labelledby="insight-title">
         <div className="sec-head">
           <h2 className="sec-title" id="insight-title">KHMI Insight</h2>
@@ -852,9 +855,6 @@ export function Home() {
           </article>
         </div>
       </section>
-
-      <hr className="rule" />
-      <PriceMap series={series} />
 
       <p className="note home-note">
         자료: 한국부동산원 · 한국은행 · 통계청 · 국토교통부 · 정부 보도자료 (매일 갱신) <Link to="/about#data">데이터 · 방법 »</Link>
