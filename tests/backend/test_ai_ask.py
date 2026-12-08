@@ -87,11 +87,12 @@ BAD = {"kind": "answer", "sentences": [{"text": "지원 한도는 9억 원입니
 # ── 청크와 색인 ───────────────────────────────────────────────────────────
 
 def test_chunks_are_self_contained_and_point_to_official_sources():
-    chunks = rag_corpus.build_chunks(read_seed("policies"), read_seed("policy-history"), read_seed("knowledge"))
+    chunks = rag_corpus.build_chunks(read_seed("policies"), read_seed("policy-history"), read_seed("knowledge"), read_seed("policy-ledger"))
     assert len({chunk["id"] for chunk in chunks}) == len(chunks) > 100
-    kinds = {kind: [c for c in chunks if c["kind"] == kind] for kind in ("policy", "history", "era", "term", "guide")}
+    kinds = {kind: [c for c in chunks if c["kind"] == kind] for kind in ("policy", "history", "era", "term", "guide", "ledger")}
     assert all(kinds.values())
     assert len(kinds["policy"]) == 2 * len(read_seed("policies")["policies"])          # 요약 청크 + 적용·유의점 청크
+    assert len(kinds["ledger"]) == 2 * len(read_seed("policy-ledger")["policies"])
     assert len(kinds["history"]) == len(read_seed("policy-history")["events"])
     assert all(20 < len(chunk["text"]) <= 900 and chunk["title"] for chunk in chunks)
     assert all(chunk["source_url"].startswith("http") for chunk in chunks if chunk["kind"] != "era")
@@ -102,6 +103,25 @@ def test_chunks_are_self_contained_and_point_to_official_sources():
     assert rag_corpus.korean_date("2020-07-31") == "2020년 7월 31일"
     with pytest.raises(ValueError):
         rag_corpus.build_chunks({"policies": [read_seed("policies")["policies"][0]] * 2}, None, None)
+
+
+def test_every_suggested_question_has_its_policy_in_the_index():
+    """'정책 기조와 대책' 화면의 추천 질문(ask)은 그 대책의 원장 청크가 색인에 있어야 답할 수 있다 (2026-12-08: 1·29·6·30 이 빠져 있었다).
+    질문 속 대책 이름(8·13 등)은 그 대책 청크의 제목에 있어야 제목 가산점으로 그 청크가 먼저 올라온다."""
+    ledger = read_seed("policy-ledger")
+    chunks = {chunk["id"]: chunk for chunk in rag_corpus.ledger_chunks(ledger)}
+    for policy in ledger["policies"]:
+        summary, apply = chunks[f"ledger:{policy['id']}#summary"], chunks[f"ledger:{policy['id']}#apply"]
+        assert summary["source_url"].startswith("http") and summary["published_at"] == policy["date"]
+        assert policy["summary"] in summary["text"] and policy["timing"] in apply["text"]
+        for term in ask.key_terms(policy.get("ask") or ""):
+            where = summary["title"] if term[0].isdigit() else summary["title"] + summary["text"] + apply["text"]
+            assert term in where, (policy["id"], term)
+    by_id = {policy["id"]: policy for policy in ledger["policies"]}
+    assert "동탄" in chunks["ledger:p0630#summary"]["text"] and "LTV 70% → 40%" in chunks["ledger:p0630#summary"]["text"]
+    assert by_id["p0813"]["audience"]["supply"] in chunks["ledger:p0813#apply"]["text"]
+    every = "".join(chunk["text"] for chunk in chunks.values())
+    assert not [item["why"] for policy in ledger["policies"] for item in policy.get("review", []) if item["why"] in every]   # 팀의 평가는 근거에 넣지 않는다
 
 
 def test_sync_embeds_only_what_changed(indexed, monkeypatch):
