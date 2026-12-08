@@ -154,6 +154,50 @@ def region_flow(page):
         assert "h=6" in page.url
 
 
+def dashboard_monthly(browser):
+    """전월 대비의 단위·빈 달 처리와 여섯 동인 사이의 보기 설정 유지를 확인한다."""
+    page = browser.new_page()
+    months = ["2025-11", "2025-12", "2026-01", "2026-03", "2026-04"]
+
+    def metric(var, label, unit, freq, periods, values):
+        return {"var": var, "label": label, "unit": unit, "freq": freq, "scope": "sido",
+                "periods": periods, "series": {"서울": values}}
+
+    bundle = {"generated": "2026-05-01", "origin": "db", "regions": {"sido": ["서울"], "gu": []}, "aliases": {},
+              "metrics": [metric("V009", "주민등록 인구", "명", "M", months, [100, 120, 150, 300, 330]),
+                          metric("V011", "청년층 비율", "%", "M", months, [1.5, 2.0, 1.75, 2.5, 2.75]),
+                          metric("V015", "1인당 GRDP", "만원", "A", ["2024", "2025"], [100, 110])]}
+    page.route("**/api/indicators/bundle**", lambda route: route.fulfill(json=bundle))
+    try:
+        page.goto(BASE + "/dashboard/demand")
+        choices = page.get_by_role("group", name="값", exact=True)
+        level = choices.get_by_role("button", name="수준")
+        mom = choices.get_by_role("button", name="전월 대비")
+        expect(level).to_have_attribute("aria-pressed", "true")
+        mom.click()
+
+        def month_value(var, date):
+            return page.locator(f"#card-{var} .chart-table tr").filter(has_text=date).locator("td")
+
+        expect(month_value("V009", "2026년 1월")).to_have_text("+25.0%")
+        expect(month_value("V011", "2026년 1월")).to_have_text("−0.25%p")
+        expect(month_value("V009", "2026년 3월")).to_have_text("–")
+        expect(page.locator("#card-V009 .var-headline")).to_contain_text("전월 대비 +10.0%")
+        annual = page.locator("#card-V015")
+        expect(annual).to_contain_text("월별")
+        expect(annual.locator(".chart-plot, .download-button")).to_have_count(0)
+
+        for driver in ("supply", "finance", "rental", "trigger", "macro", "demand"):
+            page.goto(BASE + "/dashboard/" + driver)
+            expect(mom).to_have_attribute("aria-pressed", "true")
+        choices.get_by_role("button", name="전년동기 대비").click()
+        expect(annual.locator(".chart-table tbody tr").first.locator("td")).to_have_text("+10.0%")
+        level.click()
+        expect(month_value("V009", "2026년 1월")).to_have_text("150 명")
+    finally:
+        page.close()
+
+
 def other_screens(page):
     page.goto(BASE + "/policy/zones")
     expect(page.locator(".zone-shape").first).to_be_visible(timeout=SLOW)
@@ -273,7 +317,8 @@ def main():
         errors = []
         page.on("pageerror", lambda exc: errors.append(f"{page.url}: {exc}"))
         steps = [("기본 흐름 (홈 Overview · 메뉴 · 특이점 · 정책)", lambda: basic_flow(page)), ("지역 흐름 (세종 · 보고서 · 비교 · 예측)", lambda: region_flow(page)),
-                 ("그 밖의 화면", lambda: other_screens(page)), ("예외 흐름", lambda: alternative_flows(context)), ("반응형과 테마", lambda: responsive(browser))]
+                 ("대시보드 전월 대비", lambda: dashboard_monthly(browser)), ("그 밖의 화면", lambda: other_screens(page)),
+                 ("예외 흐름", lambda: alternative_flows(context)), ("반응형과 테마", lambda: responsive(browser))]
         failed = 0
         for name, run in steps:
             try:

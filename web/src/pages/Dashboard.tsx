@@ -10,8 +10,8 @@ import dictionary from '../data/drivers.json'
 import { liveInfo, reloadBundle, useBundle } from '../lib/bundle'
 import { displayUnit, fmtAxis, fmtChange, fmtValue, periodLabel, scaleValue, type ChangeMode } from '../lib/format'
 import {
-  FREQ_NAME, YOY_LAG, changeName, changeSeries, describe, latestOf, metricTitle, metricsFor, provisionalIndex, recentPosition, shortLabel, sliceYears, sourceLine,
-  variableProse, yoyMode, type Bundle, type Driver, type Metric, type Variable,
+  FREQ_NAME, YOY_LAG, changeName, changeSeries, describe, latestOf, metricTitle, metricsFor, monthChangeSeries, provisionalIndex, recentPosition, shortLabel, sliceYears, sourceLine,
+  variableProse, yoyMode, type Bundle, type Comparison, type Driver, type Metric, type Variable,
 } from '../lib/series'
 import { useIndicatorView } from '../lib/telemetry'
 
@@ -24,7 +24,8 @@ const SERIES_COLORS = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)']
 const HEADLINES: Record<string, string> = { demand: 'V012', supply: 'V023', finance: 'V003', rental: 'V005', trigger: 'V037', macro: 'V043' }
 const RANGE_YEARS: Record<string, number> = { '3': 3, '5': 5, all: Infinity }
 
-type View = { mode: 'sido' | 'gu'; range: '3' | '5' | 'all'; view: 'level' | 'yoy'; sidoSlots: (string | null)[]; sidoNext: number }
+type ValueView = 'level' | Comparison
+type View = { mode: 'sido' | 'gu'; range: '3' | '5' | 'all'; view: ValueView; sidoSlots: (string | null)[]; sidoNext: number }
 const DEFAULT_VIEW: View = { mode: 'sido', range: '5', view: 'level', sidoSlots: ['서울', '경기', '부산'], sidoNext: 0 }
 
 /** 보기 설정은 브라우저에만 저장한다 (기존 화면과 같은 키). */
@@ -60,7 +61,7 @@ function regionsOf(metric: Metric, slots: (string | null)[]) {
   return picked.length ? picked : [{ region: keys[0], slot: 0 }]
 }
 
-/** 차트 눈금·말풍선의 값 표기. change: 수준이 아니라 변화(전년동기 대비)를 그릴 때. */
+/** 수준은 원 단위로, 변화는 지표에 맞춰 증감률·퍼센트포인트·원 단위 차이로 표기한다. */
 function formatter(metric: Metric, mode: ChangeMode, change: boolean) {
   return (value: number, axis?: boolean) => {
     if (axis) {
@@ -72,39 +73,45 @@ function formatter(metric: Metric, mode: ChangeMode, change: boolean) {
   }
 }
 
-function subtitleOf(metric: Metric, change: boolean) {
-  if (change) {
-    const mode = yoyMode(metric)
-    return `${changeName(metric)} ${mode === 'pct' ? '증감률(%)' : mode === 'diff-pp' ? '차이(%p)' : '증감'} · ${FREQ_NAME[metric.freq]}`
+function subtitleOf(metric: Metric, view: ValueView, mode: ChangeMode) {
+  if (view !== 'level') {
+    return `${changeName(metric, view)} ${mode === 'pct' ? '증감률(%)' : mode === 'diff-pp' ? '차이(%p)' : '증감'} · ${FREQ_NAME[metric.freq]}`
   }
   return `${displayUnit(metric.unit) || '지수'} · ${FREQ_NAME[metric.freq]}`
 }
 
-type FigureProps = { metric: Metric; regions: { region: string; slot: number }[]; change: boolean; range: View['range']; title?: string; source: string; height?: number; page: 'dashboard' | 'index' }
+type FigureProps = { metric: Metric; regions: { region: string; slot: number }[]; view: ValueView; range: View['range']; title?: string; source: string; height?: number; page: 'dashboard' | 'index' }
 
 /** 계열 하나의 차트: 제목 줄(단위·주기, 내려받기) + 꺾은선 + 자료 줄. */
-export function MetricFigure({ metric, regions, change, range, title, source, height, page }: FigureProps) {
+export function MetricFigure({ metric, regions, view, range, title, source, height, page }: FigureProps) {
   const box = useRef<HTMLDivElement>(null)
   useIndicatorView(box, [`${metric.var}:${metric.scope}`], page)
+  if (view === 'mom' && metric.freq !== 'M') {
+    return <div ref={box}><p className="chart-note">{FREQ_NAME[metric.freq]} 단위로 발표하는 지표입니다. 전월 대비는 월별 지표에서 볼 수 있습니다.</p></div>
+  }
   const mode = yoyMode(metric)
-  const raw = regions.map(({ region }) => metric.series[region] ?? [])
-  const shown = change ? raw.map((values) => changeSeries(values, YOY_LAG[metric.freq], mode)) : raw
+  const shown = regions.map(({ region }) => {
+    const values = metric.series[region] ?? []
+    if (view === 'mom') return monthChangeSeries(metric, values, mode)
+    if (view === 'yoy') return changeSeries(values, YOY_LAG[metric.freq], mode)
+    return values
+  })
   const { periods, rows } = sliceYears(metric.periods, shown, RANGE_YEARS[range])
   const heading = title ?? metricTitle(metric)
-  const subtitle = subtitleOf(metric, change)
+  const subtitle = subtitleOf(metric, view, mode)
   const series = regions.map(({ region, slot }, index) => ({ key: region, name: region, color: SERIES_COLORS[slot % SERIES_COLORS.length], values: rows[index] }))
   return (
     <div ref={box}>
       <div className="chart-tools">
         <p className="chart-title">{heading}<span>{subtitle}</span></p>
         <DownloadButton payload={{
-          varId: metric.var, scope: metric.scope, title: heading, subtitle, source, view: change ? 'yoy' : 'level', viewLabel: change ? changeName(metric) : '수준', range,
+          varId: metric.var, scope: metric.scope, title: heading, subtitle, source, view, viewLabel: view === 'level' ? '수준' : changeName(metric, view), range,
           sourceTable: metric.source ?? '', method: metric.method ?? '', release: metric.release ?? '', periods, provisionalAt: provisionalIndex(metric, periods),
           series: series.map((item) => ({ name: item.name, values: item.values })),
         }} />
       </div>
-      <LineChart periods={periods} series={series} format={formatter(metric, mode, change)} zeroLine={change} provisionalAt={provisionalIndex(metric, periods)}
-                 height={height ?? 240} label={`${metric.label} ${regions.map((item) => item.region).join('·')} 추이`} />
+      <LineChart periods={periods} series={series} format={formatter(metric, mode, view !== 'level')} zeroLine={view !== 'level'} provisionalAt={provisionalIndex(metric, periods)}
+                 height={height ?? 240} label={`${metric.label} ${regions.map((item) => item.region).join('·')} ${view === 'level' ? '추이' : changeName(metric, view)}`} />
       <p className="chart-note">{source}</p>
     </div>
   )
@@ -114,7 +121,7 @@ function FilterBar({ bundle, view, update, keys }: { bundle: Bundle; view: View;
   const groups = [
     { key: 'mode' as const, label: '지역', options: [['sido', '시도'], ['gu', `서울 구 (${bundle.regions.gu.join('·')})`]] },
     { key: 'range' as const, label: '기간', options: [['3', '3년'], ['5', '5년'], ['all', '전체']] },
-    { key: 'view' as const, label: '값', options: [['level', '수준'], ['yoy', '전년동기 대비']] },
+    { key: 'view' as const, label: '값', options: [['level', '수준'], ['mom', '전월 대비'], ['yoy', '전년동기 대비']] },
   ].filter((group) => keys.includes(group.key))
   const pick = (region: string) => {
     const slots = [...view.sidoSlots]
@@ -190,9 +197,10 @@ function VariableCard({ bundle, variable, view }: { bundle: Bundle; variable: Va
   }
   const metric = list[Math.min(active, list.length - 1)]
   const regions = regionsOf(metric, view.sidoSlots)
-  const text = describe(variable, metric, regions[0].region)
+  const comparison = view.view === 'mom' ? 'mom' : 'yoy'
+  const text = describe(variable, metric, regions[0].region, comparison)
   const others = regions.slice(1).flatMap(({ region }) => {
-    const latest = latestOf(metric, region)
+    const latest = latestOf(metric, region, comparison)
     return latest ? [`${region} ${fmtValue(latest.value, metric.unit)}${latest.change != null ? `(${fmtChange(latest.change, latest.mode, metric.unit)})` : ''}`] : []
   })
   const notes = [
@@ -211,7 +219,7 @@ function VariableCard({ bundle, variable, view }: { bundle: Bundle; variable: Va
           ))}
         </div>
       )}
-      <MetricFigure metric={metric} regions={regions} change={view.view === 'yoy'} range={view.range} source={sourceLine(variable, metric)} page="dashboard" />
+      <MetricFigure metric={metric} regions={regions} view={view.view} range={view.range} source={sourceLine(variable, metric)} page="dashboard" />
       <details className="fold">
         <summary>해설·출처</summary>
         <p>{text.body.join(' ')}{others.length ? ` 같은 시점 ${others.join(', ')}입니다.` : ''}</p>
@@ -223,13 +231,14 @@ function VariableCard({ bundle, variable, view }: { bundle: Bundle; variable: Va
   )
 }
 
-/** 지역별 최신값 표: 변수마다 고른 지역의 최신값과 전년동기 대비. */
+/** 지역별 최신값 표: 수준 보기에서는 기존처럼 전년동기 대비를 곁들인다. */
 function SummaryTable({ bundle, list, view }: { bundle: Bundle; list: Variable[]; view: View }) {
   const regions = view.mode === 'gu' ? bundle.regions.gu : view.sidoSlots.filter((name): name is string => !!name)
+  const comparison = view.view === 'mom' ? 'mom' : 'yoy'
   return (
     <div className="table-scroll">
       <table className="table">
-        <caption className="sr-only">최신값 (괄호: 전년동기 대비)</caption>
+        <caption className="sr-only">최신값 (괄호: {comparison === 'mom' ? '전월 대비' : '전년동기 대비'})</caption>
         <thead>
           <tr><th scope="col">변수</th><th scope="col">기준 시점</th>{regions.map((region) => <th key={region} scope="col" className="num">{region}</th>)}</tr>
         </thead>
@@ -239,9 +248,9 @@ function SummaryTable({ bundle, list, view }: { bundle: Bundle; list: Variable[]
             const metric = metrics[0]
             if (!metric) return <tr key={variable.id}><th scope="row">{variable.name}</th><td>–</td>{regions.map((region) => <td key={region} className="num">–</td>)}</tr>
             const keys = Object.keys(metric.series)
-            const first = latestOf(metric, keys.includes(regions[0]) ? regions[0] : keys[0])
+            const first = latestOf(metric, keys.includes(regions[0]) ? regions[0] : keys[0], comparison)
             const cell = (region: string) => {
-              const latest = latestOf(metric, region)
+              const latest = latestOf(metric, region, comparison)
               return latest ? `${fmtValue(latest.value, metric.unit)}${latest.change != null ? ` (${fmtChange(latest.change, latest.mode, metric.unit)})` : ''}` : '–'
             }
             return (
@@ -281,7 +290,7 @@ function Overview({ bundle, view, update }: { bundle: Bundle; view: View; update
               <p className="var-meta">{NUMS[driver.no - 1]} {driver.name} · {driver.scope}{text?.latest ? ` | ${periodLabel(text.latest.period, true)}` : ''}</p>
               <h2 className="var-headline"><Link to={`/dashboard/${driver.id}`}>{text?.headline ?? driver.name}</Link></h2>
               {metric && region
-                ? <MetricFigure metric={metric} regions={[{ region, slot: 0 }]} change={false} range={view.range} title={shortLabel(metric)} source={sourceLine(variable, metric)} height={220} page="dashboard" />
+                ? <MetricFigure metric={metric} regions={[{ region, slot: 0 }]} view="level" range={view.range} title={shortLabel(metric)} source={sourceLine(variable, metric)} height={220} page="dashboard" />
                 : <Empty message="대표 지표의 자료가 없습니다." />}
               {text && <p className="var-body">{text.body.join(' ')}</p>}
               <p className="note">{driver.question}</p>
@@ -302,7 +311,7 @@ function DriverView({ bundle, driver, view, update }: { bundle: Bundle; driver: 
     const metric = metricsFor(bundle, variable.id, view.mode).list[0]
     if (!metric) return []
     const region = regionsOf(metric, view.sidoSlots)[0].region
-    const text = describe(variable, metric, region)
+    const text = describe(variable, metric, region, view.view === 'mom' ? 'mom' : 'yoy')
     if (!text.latest) return []
     const position = recentPosition(metric, region)
     return [{ id: variable.id, text: text.headline, rank: position === '최근 3년 최고' || position === '최근 3년 최저' ? 0 : 1 }]

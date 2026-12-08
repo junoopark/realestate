@@ -1,9 +1,10 @@
 // 지표 계열 계산과 설명 문장. 기존 대시보드(frontend/js/charts.js · notes.js · factors.js)의 규칙을 옮겼다.
 // 문장의 숫자는 모두 지표 API 값으로 계산한다. 원인·전망은 쓰지 않고, 해석은 데이터사전의 '예상 부호'만 근거로 한다.
-import { displayUnit, fmtChange, fmtValue, periodLabel, type ChangeMode } from './format'
+import { displayUnit, fmtChange, fmtValue, monthAfter, periodLabel, type ChangeMode } from './format'
 
 export type Freq = 'M' | 'Q' | 'H' | 'A'
 export type Scope = 'sido' | 'gu' | 'seoul' | 'nation'
+export type Comparison = 'yoy' | 'mom'
 
 /** /indicators/bundle 의 계열 하나. */
 export type Metric = {
@@ -78,13 +79,24 @@ export function yoyMode(metric: Metric): ChangeMode {
   return hasNonPositive ? 'diff' : 'pct'
 }
 
+function changeBetween(value: number | null | undefined, previous: number | null | undefined, mode: ChangeMode): number | null {
+  if (value == null || previous == null) return null
+  if (mode === 'pct') return previous === 0 ? null : (value / previous - 1) * 100
+  return value - previous
+}
+
 export function changeSeries(values: (number | null)[], lag: number, mode: ChangeMode): (number | null)[] {
-  return values.map((value, index) => {
-    const previous = values[index - lag]
-    if (value == null || previous == null) return null
-    if (mode === 'pct') return previous === 0 ? null : (value / previous - 1) * 100
-    return value - previous
-  })
+  return values.map((value, index) => changeBetween(value, values[index - lag], mode))
+}
+
+/** 공표 시점은 오름차순이다. 중간 달이 빠졌을 때 이전 관측을 전월 값으로 쓰지 않는다. */
+function previousMonthValue(metric: Metric, values: (number | null)[], index: number) {
+  if (metric.freq !== 'M' || index === 0 || metric.periods[index - 1] !== monthAfter(metric.periods[index], -1)) return null
+  return values[index - 1]
+}
+
+export function monthChangeSeries(metric: Metric, values: (number | null)[], mode = yoyMode(metric)): (number | null)[] {
+  return metric.periods.map((_, index) => changeBetween(values[index], previousMonthValue(metric, values, index), mode))
 }
 
 /** 잠정 구간이 시작되는 위치 (없으면 계열 길이). 실거래 신고건수처럼 최근 값이 아직 바뀌는 계열. */
@@ -96,22 +108,23 @@ export function provisionalIndex(metric: Metric, periods: string[] = metric.peri
 
 export type Latest = { value: number; period: string; change: number | null; mode: ChangeMode }
 
-/** 마지막 확정 값과 그 시점, 전년동기 대비 변화 (잠정 구간은 건너뛴다). */
-export function latestOf(metric: Metric, region: string): Latest | null {
+/** 마지막 확정 값과 그 시점, 선택한 비교 기간의 변화 (잠정 구간은 건너뛴다). */
+export function latestOf(metric: Metric, region: string, comparison: Comparison = 'yoy'): Latest | null {
   const values = metric.series[region] ?? []
   for (let index = provisionalIndex(metric) - 1; index >= 0; index--) {
     const value = values[index]
     if (value == null) continue
-    const previous = values[index - YOY_LAG[metric.freq]]
+    const previous = comparison === 'mom' ? previousMonthValue(metric, values, index) : values[index - YOY_LAG[metric.freq]]
     const mode = yoyMode(metric)
-    let change: number | null = null
-    if (previous != null) change = mode === 'pct' ? (previous === 0 ? null : (value / previous - 1) * 100) : value - previous
-    return { value, period: metric.periods[index], change, mode }
+    return { value, period: metric.periods[index], change: changeBetween(value, previous, mode), mode }
   }
   return null
 }
 
-export const changeName = (metric: Metric) => (metric.freq === 'M' ? '전년동월 대비' : '전년동기 대비')
+export function changeName(metric: Metric, comparison: Comparison = 'yoy') {
+  if (comparison === 'mom') return '전월 대비'
+  return metric.freq === 'M' ? '전년동월 대비' : '전년동기 대비'
+}
 
 /** 지역 단위(시도/서울 구)에 맞는 계열을 고른다. 없으면 다른 단위로 대신하고 그 사실을 알린다. */
 export function metricsFor(bundle: Bundle, varId: string, mode: 'sido' | 'gu') {
@@ -184,12 +197,12 @@ function signReading(variable: Variable | undefined, change: number | null): str
 export type Description = { headline: string; body: string[]; latest: Latest | null }
 
 /** 차트 한 개의 머리기사와 본문 문장들. */
-export function describe(variable: Variable | undefined, metric: Metric, region: string): Description {
-  const latest = latestOf(metric, region)
+export function describe(variable: Variable | undefined, metric: Metric, region: string, comparison: Comparison = 'yoy'): Description {
+  const latest = latestOf(metric, region, comparison)
   const name = shortLabel(metric)
   if (!latest) return { headline: `${region} ${name}: 이 기간에 값이 없습니다`, body: [], latest: null }
   const value = fmtValue(latest.value, metric.unit)
-  const change = latest.change != null ? `${changeName(metric)} ${fmtChange(latest.change, latest.mode, metric.unit)}` : null
+  const change = latest.change != null ? `${changeName(metric, comparison)} ${fmtChange(latest.change, latest.mode, metric.unit)}` : null
   const position = recentPosition(metric, region)
   const extreme = position === '최근 3년 최고' || position === '최근 3년 최저'
   const headline = `${region} ${name} ${value}${change ? `, ${change}` : ''}${extreme ? ` (${position})` : ''}`
