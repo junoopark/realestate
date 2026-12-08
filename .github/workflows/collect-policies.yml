@@ -66,6 +66,11 @@ jobs:
                   sys.exit(1)
               if briefs.get('failed'):
                   print(f"::warning::{briefs.get('failed')} selected release(s) had no readable official text yet; they are listed by title and retried on the next run.")
+              # The server re-indexes the chatbot right after collection (only changed chunks are embedded).
+              rag = result.get('rag') or {}
+              print(f"Chatbot index: status={rag.get('status', 'not run')}, embedded={rag.get('embedded', 0)}, pending={rag.get('pending', 0)}, deleted={rag.get('deleted', 0)}, chunks={rag.get('chunks', '?')}")
+              if rag.get('status') in ('error', 'partial'):
+                  print('::warning::Chatbot index did not finish; the next collection run continues it.')
               print('Official policy collection completed.')
           except (requests.RequestException, ValueError):
               print('::error::Collection request failed or returned invalid JSON. No credentials or raw network errors are logged.')

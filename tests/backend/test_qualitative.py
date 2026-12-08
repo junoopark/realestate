@@ -122,6 +122,13 @@ def test_api_read_does_not_collect_and_refresh_is_protected(local_database, monk
         called.append(True)
         return {"status": "ok", "sources": []}
     monkeypatch.setattr(qualitative, "collect_all", fake_collect)
+    synced = []
+    def fake_sync():
+        synced.append(True)
+        if len(synced) == 2:
+            raise RuntimeError("임베딩 호출 실패")
+        return {"status": "ok", "embedded": 4, "pending": 0, "deleted": 0, "chunks": 154, "by_kind": {}}
+    monkeypatch.setattr(qualitative.rag_index, "sync", fake_sync)
     monkeypatch.delenv("POLICY_ADMIN_TOKEN", raising=False)
     with TestClient(app) as client:
         assert client.get("/policies").status_code == 200
@@ -133,8 +140,13 @@ def test_api_read_does_not_collect_and_refresh_is_protected(local_database, monk
         monkeypatch.setenv("POLICY_ADMIN_TOKEN", "private-test-token")
         assert client.post("/policies/refresh").status_code == 401
         assert client.post("/policies/refresh", headers={"X-Admin-Token": "wrong"}).status_code == 401
-        assert client.post("/policies/refresh", headers={"X-Admin-Token": "private-test-token"}).status_code == 200
-        assert called == [True]
+        refreshed = client.post("/policies/refresh", headers={"X-Admin-Token": "private-test-token"})
+        assert refreshed.status_code == 200 and called == [True] and synced == [True]
+        # 수집이 끝나면 챗봇 색인도 맞춘다. 색인이 실패해도 수집은 성공으로 돌려준다.
+        assert refreshed.json()["rag"] == {"status": "ok", "embedded": 4, "pending": 0, "deleted": 0, "chunks": 154}
+        again = client.post("/policies/refresh", headers={"X-Admin-Token": "private-test-token"})
+        assert again.status_code == 200 and again.json()["status"] == "ok" and again.json()["rag"] == {"status": "error"}
+        assert called == [True, True] and synced == [True, True]
         assert client.get("/health").json() == {"status": "ok"}
         assert client.get("/indicators").status_code == 200
 

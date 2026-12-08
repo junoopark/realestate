@@ -1,14 +1,17 @@
 import hmac
+import logging
 import os
 
 from fastapi import APIRouter, Header, HTTPException, Query, Response
 
 from app.db.session import storage_info
-from app.services import http_cache
+from app.services import http_cache, rag_index
 from app.services.content_store import get_content, read_seed
 from app.services.policy_collector import collect_all, read_monitor
 from app.services.policy_sources import COVERAGE_NOTE, SOURCES
 from app.services.policy_briefs import merge_briefs
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["qualitative"])
 
@@ -104,4 +107,16 @@ def refresh(x_admin_token: str | None = Header(default=None)):
         raise HTTPException(status_code=503, detail="정책 수집 결과를 저장할 수 없습니다. 서버의 저장소 연결을 확인하세요.")
     if result["status"] == "busy":
         raise HTTPException(status_code=409, detail="정책 수집이 이미 진행 중입니다.")
-    return result
+    return {**result, "rag": index_collected()}
+
+
+def index_collected() -> dict:
+    """수집이 끝나면 챗봇 색인도 맞춘다: 새로 요약된 발표를 더하고 목록에서 빠진 것을 지운다.
+    바뀐 청크만 임베딩하므로 새 발표가 없으면 모델을 부르지 않는다. 색인이 실패해도 수집 결과는 그대로 돌려주고,
+    남은 것은 다음 수집 때 이어서 한다."""
+    try:
+        outcome = rag_index.sync()
+    except Exception as exc:  # 모델 한도·연결, DB 문제 모두 수집을 실패로 만들지 않는다
+        logger.warning("rag sync after policy refresh failed: %s", exc)
+        return {"status": "error"}
+    return {key: outcome[key] for key in ("status", "embedded", "pending", "deleted", "chunks") if key in outcome}

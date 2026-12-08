@@ -124,6 +124,23 @@ def test_every_suggested_question_has_its_policy_in_the_index():
     assert not [item["why"] for policy in ledger["policies"] for item in policy.get("review", []) if item["why"] in every]   # 팀의 평가는 근거에 넣지 않는다
 
 
+def test_collected_releases_are_indexed_apart_from_reviewed_ones(local_database, monkeypatch):
+    """'주요 정책 정리'에 보이는 자동 수집 발표(원문 발췌)도 색인한다. 종류를 brief 로 두어 화면에서 검토한 자료와 구분한다."""
+    seed = read_seed("policies")
+    automatic = {**seed["policies"][0], "id": "auto-abc", "title": "내년 수도권 공공주택 입주자 모집", "review_status": "automatic",
+                 "status": "공식 발표 · 자동 요약", "source_url": "https://www.molit.go.kr/release/1"}
+    monkeypatch.setattr(rag_index, "merge_briefs", lambda reviewed: {**reviewed, "policies": reviewed["policies"] + [automatic]})
+    chunks = rag_corpus.build_chunks(rag_index.policies(), None, None)
+    briefs = [chunk for chunk in chunks if chunk["kind"] == "brief"]
+    assert [chunk["id"] for chunk in briefs] == ["policy:auto-abc#summary", "policy:auto-abc#apply"]
+    assert "상태: 공식 발표 · 자동 요약" in briefs[0]["text"]
+    assert sum(chunk["kind"] == "policy" for chunk in chunks) == 2 * len(seed["policies"])
+    def broken(reviewed):
+        raise rag_index.SQLAlchemyError("no table")
+    monkeypatch.setattr(rag_index, "merge_briefs", broken)
+    assert rag_index.policies() == seed                                         # 수집 표가 없으면 검토한 자료만
+
+
 def test_sync_embeds_only_what_changed(indexed, monkeypatch):
     total = indexed["chunks"]
     assert indexed["embedded"] == total and indexed["mode"] == "python" and indexed["by_kind"]["policy"] == 16
