@@ -1,6 +1,7 @@
 """RAG 색인 대상 — 검토한 정책 자료(JSON)를 검색 단위(청크)로 나눈다.
 
-원자료는 세 가지다: 주요 정책(policies) · 최근 10년 정책 연혁(policy-history) · 부동산 기초(knowledge).
+원자료는 네 가지다: 주요 정책(policies) · 최근 10년 정책 연혁(policy-history) · 부동산 기초(knowledge) ·
+정책 원장(policy-ledger, '정책 기조와 대책' 화면의 대책).
 모두 팀이 공식 원문을 읽고 정리한 자료이며, 청크마다 공식 원문 주소를 붙인다(발표 원문 전체를 색인한 것은 아니다).
 글자 수로 자르지 않고 뜻 단위로 나눈다: 청크 하나는 정책 한 건의 요약, 용어 하나, 절차 한 단계처럼 한 가지 내용만 담는다.
 그래야 답의 근거 번호가 한 가지 사실을 가리키고, 답 속 숫자를 근거와 대조할 수 있다.
@@ -96,8 +97,35 @@ def knowledge_chunks(content: dict) -> list[dict]:
     return chunks
 
 
-def build_chunks(policies: dict | None, history: dict | None, knowledge: dict | None) -> list[dict]:
-    chunks = policy_chunks(policies or {}) + history_chunks(history or {}) + knowledge_chunks(knowledge or {})
+AUDIENCE = (("buy", "집을 사는 사람"), ("rent", "세입자"), ("supply", "공급·사업자"), ("flow", "정책 흐름"))
+
+
+def ledger_chunks(content: dict) -> list[dict]:
+    """정책 원장(정책 기조와 대책 화면)의 대책 한 건 → 두 청크: (요약·핵심·달라진 점) 과 (적용 시점·읽을 때 유의·대상별 영향).
+
+    2026-12-08: 화면의 'KHMI에게 묻기' 추천 질문은 원장에서 나오는데 원장이 색인에 없어서, 원장에만 있는 대책(1·29, 6·30)을
+    물으면 '자료에서 찾지 못함'이 나왔다. 화면에 보이는 대책은 챗봇도 답할 수 있게 원장을 함께 색인한다.
+    검토 등급(review)은 팀의 평가라 넣지 않고, 공식 발표를 옮긴 항목만 넣는다.
+    """
+    chunks = []
+    for policy in content.get("policies", []):
+        source = (policy.get("sources") or [{}])[0]
+        meta = {"agency": policy.get("agency"), "published_at": policy.get("date"),
+                "source_url": source.get("url"), "source_name": source.get("org") or policy.get("agency")}
+        head = f"{policy['name']} ({policy.get('agency')}, {korean_date(policy.get('date'))} 발표, 상태: {policy.get('status')})"
+        audience = policy.get("audience") or {}
+        chunks.append(_chunk(f"ledger:{policy['id']}#summary", policy["id"], "ledger", policy["name"],
+                             f"{head}\n요약: {policy.get('summary')}\n{_lines(policy.get('highlights'))}\n"
+                             f"달라진 점: {policy.get('change') or ''}", **meta))
+        chunks.append(_chunk(f"ledger:{policy['id']}#apply", policy["id"], "ledger", policy["name"],
+                             f"{head}\n적용 시점: {policy.get('timing') or ''}\n읽을 때 유의: {policy.get('reading') or ''}\n"
+                             + "\n".join(f"{label}: {audience[key]}" for key, label in AUDIENCE if audience.get(key))
+                             + f"\n확인할 점: {policy.get('checkpoint') or ''}", **meta))
+    return chunks
+
+
+def build_chunks(policies: dict | None, history: dict | None, knowledge: dict | None, ledger: dict | None = None) -> list[dict]:
+    chunks = policy_chunks(policies or {}) + history_chunks(history or {}) + knowledge_chunks(knowledge or {}) + ledger_chunks(ledger or {})
     seen = set()
     for chunk in chunks:
         if chunk["id"] in seen:
