@@ -10,6 +10,8 @@ export type ChartSeries = {
   dashedFrom?: number
   /** 값이 몇 달에만 있는 계열 (예: 3·6개월 뒤만 있는 예측): 빈 달을 건너 잇고, 값이 있는 자리에 점을 찍는다. */
   sparse?: boolean
+  /** 막대 그래프(bars)에서 흐리게 그린다 (예: 예측에서 계산한 값). 끝 값 라벨을 적지 않는다. */
+  muted?: boolean
 }
 
 export type ChartBand = { from: number; to: number; tone: 'full' | 'part' }
@@ -42,6 +44,8 @@ type Props = {
   stepped?: boolean
   tooltipNote?: (index: number) => string | null
   table?: boolean
+  /** 선 대신 0에서 시작하는 막대로 그린다 (예: 전월 대비 증감률). 계열이 하나일 때 쓴다. */
+  bars?: boolean
 }
 
 /** 그릴 자리의 실제 너비(px). 차트를 이 너비로 그려 글자가 화면 크기와 상관없이 같은 크기로 보이게 한다. */
@@ -61,7 +65,7 @@ function useWidth() {
 const defaultFormat = (value: number, axis?: boolean) => (axis ? fmtAxis(value) : value.toFixed(1))
 
 /** 같은 축을 쓰는 계열들의 꺾은선. 마우스·터치·키보드로 시점을 고르면 그 시점의 모든 계열 값을 보여 준다. */
-export function LineChart({ periods, series, label, format = defaultFormat, height, zeroLine, provisionalAt, unitLabel, bands, events, range, nowAt, reference, stepped, tooltipNote, table = true }: Props) {
+export function LineChart({ periods, series, label, format = defaultFormat, height, zeroLine, provisionalAt, unitLabel, bands, events, range, nowAt, reference, stepped, tooltipNote, table = true, bars = false }: Props) {
   const [hover, setHover] = useState<number | null>(null)
   const [plot, measured] = useWidth()
   const count = periods.length
@@ -72,7 +76,7 @@ export function LineChart({ periods, series, label, format = defaultFormat, heig
   const H = height ?? (W < 420 ? 220 : 260)
   let low = Math.min(...all)
   let high = Math.max(...all)
-  if (zeroLine) {
+  if (zeroLine || bars) {
     low = Math.min(low, 0)
     high = Math.max(high, 0)
   }
@@ -100,6 +104,8 @@ export function LineChart({ periods, series, label, format = defaultFormat, heig
   const x = (index: number) => M.left + (index / (count - 1)) * PW
   const y = (value: number) => M.top + (1 - (value - y0) / (y1 - y0)) * PH
   const base = M.top + PH
+  // 막대 너비: 달 간격의 70% (적어도 1px)
+  const barWidth = Math.max(1, (PW / Math.max(1, count - 1)) * 0.7)
 
   const path = (values: (number | null)[], from: number, to: number, bridge = false) => {
     let drawing = false
@@ -134,7 +140,7 @@ export function LineChart({ periods, series, label, format = defaultFormat, heig
   // 적는 것은 가장 오른쪽에서 끝나는 계열이다 (끝나는 자리가 같으면 첫 계열). 실제값 뒤에 예측이 이어질 때 예측의 끝 값을 적게 된다.
   const sorted = [...ends].sort((a, b) => y(a.value) - y(b.value))
   const crowded = sorted.some((item, index) => index > 0 && y(item.value) - y(sorted[index - 1].value) < 14)
-  const labelled = crowded ? [ends.reduce((best, item) => (item.index > best.index ? item : best))] : ends
+  const labelled = bars ? ends.filter((item) => !item.muted) : crowded ? [ends.reduce((best, item) => (item.index > best.index ? item : best))] : ends
   const pAt = provisionalAt != null && provisionalAt < count ? provisionalAt : null
   // 세로 표시선의 이름: 앞의 이름과 겹치거나 차트 밖으로 나가면 적지 않는다 (선은 그대로 두고, 이름은 말풍선과 표에서 읽는다).
   const marks = (events ?? []).reduce<(ChartEvent & { at: number; show: boolean; edge: number })[]>((list, event) => {
@@ -167,7 +173,9 @@ export function LineChart({ periods, series, label, format = defaultFormat, heig
       {(series.length > 1 || range || pAt != null) && (
         <ul className="legend">
           {series.map((item) => (
-            <li key={item.key}><span className={`line-key${item.dashedFrom === 0 ? ' dashed' : ''}`} style={{ borderColor: item.color }} />{item.name}</li>
+            <li key={item.key}>{bars
+              ? <span className="box-key" style={{ background: item.color, opacity: item.muted ? 0.4 : 0.9 }} />
+              : <span className={`line-key${item.dashedFrom === 0 ? ' dashed' : ''}`} style={{ borderColor: item.color }} />}{item.name}</li>
           ))}
           {range && <li><span className="box-key" style={{ background: 'var(--range)' }} />{range.name}</li>}
           {pAt != null && <li><span className="line-key dashed" style={{ borderColor: 'var(--muted)' }} />잠정값</li>}
@@ -209,7 +217,17 @@ export function LineChart({ periods, series, label, format = defaultFormat, heig
           {range && <path d={rangePath()} fill="var(--range)" />}
           {nowAt != null && <line x1={x(nowAt)} x2={x(nowAt)} y1={M.top} y2={base} stroke="var(--muted)" strokeWidth={1} />}
           {hover != null && <line x1={x(hover)} x2={x(hover)} y1={M.top} y2={base} stroke="var(--ink-3)" strokeWidth={1} />}
-          {series.map((item) => {
+          {bars && series.map((item) => (
+            <g key={item.key}>
+              {item.values.map((value, index) => (value == null ? null : (
+                <rect key={index} x={Math.max(M.left, x(index) - barWidth / 2)} width={Math.min(barWidth, W - M.right - Math.max(M.left, x(index) - barWidth / 2))}
+                      y={Math.min(y(value), y(0))} height={Math.max(0.5, Math.abs(y(value) - y(0)))}
+                      style={{ fill: item.color, stroke: item.muted ? item.color : 'none' }} strokeDasharray={item.muted ? '2 2' : undefined}
+                      opacity={(item.muted ? 0.4 : 0.9) * (hover == null || hover === index ? 1 : 0.65)} />
+              )))}
+            </g>
+          ))}
+          {!bars && series.map((item) => {
             const solidEnd = Math.min(item.dashedFrom ?? count, pAt ?? count)
             return (
               <g key={item.key}>
@@ -223,10 +241,10 @@ export function LineChart({ periods, series, label, format = defaultFormat, heig
               </g>
             )
           })}
-          {ends.map((item) => (
+          {!bars && ends.map((item) => (
             <circle key={item.key} cx={x(item.index)} cy={y(item.value)} r={4} strokeWidth={2} style={{ fill: item.color, stroke: 'var(--surface)' }} />
           ))}
-          {hover != null && series.map((item) => {
+          {hover != null && !bars && series.map((item) => {
             const value = item.values[hover]
             return value == null ? null : <circle key={item.key} cx={x(hover)} cy={y(value)} r={4} strokeWidth={2} style={{ fill: item.color, stroke: 'var(--surface)' }} />
           })}

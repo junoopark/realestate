@@ -37,7 +37,7 @@ function AlertChip({ item }: { item: ResearchHorizon | undefined }) {
 function HorizonTile({ item, threshold }: { item: ResearchHorizon; threshold: Record<string, number> }) {
   return (
     <div className="tile">
-      <div className="tile-label">{item.h}개월 뒤 · {month(item.target_period)}</div>
+      <div className="tile-label">향후 {item.h}개월 · {month(item.target_period)}</div>
       {item.published ? (
         <>
           <div className="tile-value">{level(item.point)}</div>
@@ -54,7 +54,7 @@ function HorizonTile({ item, threshold }: { item: ResearchHorizon; threshold: Re
   )
 }
 
-/** 고른 지역의 최근 2년 지수와 3·6개월 뒤 예측(점선) · 80% 범위. 지수는 지표 패널에서, 예측은 연구 모형 결과에서 온다. */
+/** 고른 지역의 최근 2년 지수와 향후 3·6개월 예측(점선) · 80% 범위. 지수는 지표 패널에서, 예측은 연구 모형 결과에서 온다. */
 function LevelChart({ data, item }: { data: ResearchForecast; item: ResearchRegion }) {
   const start = monthAfter(data.base_period, 1 - LEVEL_MONTHS)
   const bundle = useApi(`research-level:${start}`, () => fetchBundleVars(['V001'], start))
@@ -74,13 +74,13 @@ function LevelChart({ data, item }: { data: ResearchForecast; item: ResearchRegi
     <div style={{ marginTop: 14 }}>
       <h3>지수 흐름과 전망</h3>
       <LineChart periods={[...metric.periods.slice(from, at + 1), ...tail.periods]} height={260}
-                 label={`${item.region} 월세통합가격지수 최근 ${LEVEL_MONTHS / 12}년${shown ? `과 ${tail.shown.map((entry) => entry.h).join('·')}개월 뒤 예측` : ''}`}
+                 label={`${item.region} 월세통합가격지수 최근 ${LEVEL_MONTHS / 12}년${shown ? `과 향후 ${tail.shown.map((entry) => entry.h).join('·')}개월 예측` : ''}`}
                  series={[
                    { key: 'actual', name: '실제 지수', color: 'var(--series-1)', values: [...past, ...tail.periods.map(() => null)] },
                    ...(shown ? [{ key: 'predicted', name: '예측', color: 'var(--series-1)', values: ahead(tail.point), dashedFrom: 0, sparse: true }] : []),
                  ]}
                  range={shown ? { name: '80% 범위', lo: ahead(tail.lo), hi: ahead(tail.hi) } : undefined} nowAt={shown ? past.length - 1 : undefined} />
-      <p className="chart-note">점선은 {tail.shown.map((entry) => `${entry.h}개월 뒤(${month(entry.target_period)})`).join('와 ') || '예측'}의 예측을 이은 선입니다.</p>
+      <p className="chart-note">점선은 {tail.shown.map((entry) => `향후 ${entry.h}개월(${month(entry.target_period)})`).join('와 ') || '예측'}의 예측을 이은 선입니다.</p>
     </div>
   )
 }
@@ -169,7 +169,7 @@ function TrackRecord({ data }: { data: ResearchForecast }) {
     <section aria-labelledby="research-record-title">
       <h3 id="research-record-title">지난 성적 (백테스트)</h3>
       <p className="card-sub">
-        결정월마다 ‘그 달 초에 알 수 있던 자료’로 다시 학습해 예측을 내고, h개월 뒤 실제 값과 견주었습니다. 나중에 나온 자료는 쓰지 않습니다.
+        결정월마다 ‘그 달 초에 알 수 있던 자료’로 다시 학습해 예측을 내고, 향후 h개월의 실제 값과 견주었습니다. 나중에 나온 자료는 쓰지 않습니다.
         오차는 h개월 변화율이 평균 몇 %p 틀렸는지입니다.
       </p>
       <div className="table-scroll">
@@ -311,7 +311,7 @@ function Body({ data, region, select, h, setH }: { data: ResearchForecast; regio
     <>
       <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
         <div className="seg" role="group" aria-label="예측 기간">
-          {RESEARCH_HORIZONS.map((value) => <button key={value} type="button" aria-pressed={value === h} onClick={() => setH(value)}>{value}개월 뒤</button>)}
+          {RESEARCH_HORIZONS.map((value) => <button key={value} type="button" aria-pressed={value === h} onClick={() => setH(value)}>향후 {value}개월</button>)}
         </div>
         <p className="note" style={{ margin: 0 }}>{month(data.base_period)} 지수 기준 → {month(summary?.target_period)} 예측</p>
       </div>
@@ -329,9 +329,9 @@ function Body({ data, region, select, h, setH }: { data: ResearchForecast; regio
           <h2 id="research-map-title">지역별 {h}개월 예측 변화</h2>
           <p className="card-sub">{month(data.base_period)} → {month(summary?.target_period)} · 지도나 순위에서 지역을 누르면 오른쪽이 바뀝니다 · ▲▼는 경보</p>
           <div style={{ marginTop: 10 }}>
-            <SidoMap values={values} colorOf={scale.colorOf} format={format} caption={`${h}개월 예측 변화`} selected={item.region} onSelect={select} legend={scale.legend}
-                     label={`17개 시도 아파트 월세 ${h}개월 예측 변화 지도. 값은 아래 표에 있습니다.`} />
-            <RankList values={values} colorOf={scale.colorOf} format={format} selected={item.region} onSelect={select} label={`${h}개월 예측 변화 순위`} />
+            <SidoMap values={values} colorOf={scale.colorOf} format={format} caption={`향후 ${h}개월 예측 변화`} selected={item.region} onSelect={select} legend={scale.legend}
+                     label={`17개 시도 아파트 월세 향후 ${h}개월 예측 변화 지도. 값은 아래 표에 있습니다.`} />
+            <RankList values={values} colorOf={scale.colorOf} format={format} selected={item.region} onSelect={select} label={`향후 ${h}개월 예측 변화 순위`} />
           </div>
           {summary && summary.withheld.length > 0 && <p className="chart-note">{h}개월 예측을 공개하지 않는 지역: {summary.withheld.join(', ')} (지도에서 빈 칸)</p>}
         </section>
@@ -345,7 +345,7 @@ function Body({ data, region, select, h, setH }: { data: ResearchForecast; regio
             <thead>
               <tr>
                 <th scope="col" rowSpan={2}>지역</th><th scope="col" rowSpan={2} className="num">{periodLabel(data.base_period)}</th>
-                {data.horizons.map((value) => <th key={value} scope="colgroup" colSpan={3} className="num">{value}개월 뒤 ({periodLabel(data.summary[String(value)]?.target_period ?? '')})</th>)}
+                {data.horizons.map((value) => <th key={value} scope="colgroup" colSpan={3} className="num">향후 {value}개월 ({periodLabel(data.summary[String(value)]?.target_period ?? '')})</th>)}
               </tr>
               <tr>
                 {data.horizons.map((value) => [
@@ -388,7 +388,7 @@ function Body({ data, region, select, h, setH }: { data: ResearchForecast; regio
         <ul>
           <li><b>확정된 전망이 아닙니다.</b> 80% 범위는 실제 값이 들어갈 가능성이 높은 구간입니다.</li>
           <li><b>사고팔 시점은 추천하지 않습니다.</b></li>
-          <li>변화율은 마지막으로 공표된 달의 지수 대비 3·6개월 뒤 지수의 변화(%)입니다.</li>
+          <li>변화율은 마지막으로 공표된 달의 지수 대비 향후 3·6개월 지수의 변화(%)입니다.</li>
         </ul>
         <p className="stamp">
           <span>예측 갱신 <b>{kstText(data.generated_at)}</b></span>

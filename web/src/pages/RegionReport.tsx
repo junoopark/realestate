@@ -31,7 +31,7 @@ function toMarkdown(report: Report): string {
   const shown = publishedOf(report.forecast)
   if (shown.length) {
     lines.push('', '## 참고: 아파트 월세 3·6개월 예측', '')
-    shown.forEach((entry) => lines.push(`- ${entry.h}개월 뒤(${periodLabel(entry.target_period, true)}) 월세통합가격지수 ${entry.point} (${signed(entry.change_pct)}, 80% 범위 ${entry.lo}~${entry.hi}), 현재 ${report.forecast?.now ?? '–'}. 확정된 전망이 아닙니다.`))
+    shown.forEach((entry) => lines.push(`- 향후 ${entry.h}개월(${periodLabel(entry.target_period, true)}) 월세통합가격지수 ${entry.point} (${signed(entry.change_pct)}, 80% 범위 ${entry.lo}~${entry.hi}), 현재 ${report.forecast?.now ?? '–'}. 확정된 전망이 아닙니다.`))
   }
   lines.push('', '## 근거와 출처', '')
   report.facts.forEach((fact) => lines.push(`- [${fact.id}] ${fact.text}`))
@@ -180,8 +180,8 @@ function Body({ report, waiting }: { report: Report; waiting: boolean }) {
         <section className="card report-section" aria-labelledby="fc-title">
           <h2 id="fc-title">참고: 아파트 월세 3·6개월 예측</h2>
           {report.forecast.horizons.map((entry) => (entry.published
-            ? <p key={entry.h} className="prose" style={{ marginTop: 8 }}>{entry.h}개월 뒤({periodLabel(entry.target_period, true)}) 월세통합가격지수는 {entry.point?.toFixed(1)}({signed(entry.change_pct)}, 80% 범위 {entry.lo?.toFixed(1)}~{entry.hi?.toFixed(1)})로 예측됩니다. 1% 이상 오를 확률은 {entry.p_up == null ? '–' : `${Math.round(entry.p_up * 100)}%`}입니다.</p>
-            : <p key={entry.h} className="prose" style={{ marginTop: 8 }}>{entry.h}개월 예측은 정확도가 충분하지 않아 공개하지 않습니다.</p>))}
+            ? <p key={entry.h} className="prose" style={{ marginTop: 8 }}>향후 {entry.h}개월({periodLabel(entry.target_period, true)}) 월세통합가격지수는 {entry.point?.toFixed(1)}({signed(entry.change_pct)}, 80% 범위 {entry.lo?.toFixed(1)}~{entry.hi?.toFixed(1)})로 예측됩니다. 1% 이상 오를 확률은 {entry.p_up == null ? '–' : `${Math.round(entry.p_up * 100)}%`}입니다.</p>
+            : <p key={entry.h} className="prose" style={{ marginTop: 8 }}>향후 {entry.h}개월 예측은 정확도가 충분하지 않아 공개하지 않습니다.</p>))}
           <p className="prose" style={{ marginTop: 8 }}>예측은 확정된 전망이 아닙니다.</p>
           <p className="no-print" style={{ marginTop: 6 }}><Link to={`/forecast?region=${encodeURIComponent(report.region)}`} className="more">예측 자세히 보기 →</Link></p>
         </section>

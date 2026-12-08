@@ -106,7 +106,7 @@ function ForecastCard({ region, research }: { region: string; research: Loaded<R
         <h2 id="fc-title">향후 3·6개월 · 아파트 월세</h2>
         <span className="row" style={{ gap: 4 }}>
           {shown.filter((entry) => entry.alert === 'up' || entry.alert === 'down').map((entry) => (
-            <span key={entry.h} className={`chip ${ALERT_LABEL[entry.alert as 'up' | 'down'][1]}`}>{entry.h}개월 {ALERT_LABEL[entry.alert as 'up' | 'down'][0]}</span>
+            <span key={entry.h} className={`chip ${ALERT_LABEL[entry.alert as 'up' | 'down'][1]}`}>향후 {entry.h}개월 {ALERT_LABEL[entry.alert as 'up' | 'down'][0]}</span>
           ))}
         </span>
       </div>
@@ -119,7 +119,7 @@ function ForecastCard({ region, research }: { region: string; research: Loaded<R
           <div className="tiles">
             {item.horizons.map((entry) => (
               <div key={entry.h} className="tile">
-                <div className="tile-label">{entry.h}개월 뒤 · {monthLong(entry.target_period)} 예측</div>
+                <div className="tile-label">향후 {entry.h}개월 · {monthLong(entry.target_period)} 예측</div>
                 {entry.published ? (
                   <>
                     <div className="tile-value">{entry.point?.toFixed(1)} <small style={{ fontSize: 14 }}>({signed(entry.change_pct)})</small></div>
