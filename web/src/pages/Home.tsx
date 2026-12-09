@@ -25,7 +25,10 @@ import { useApi, type Loaded } from '../lib/useApi'
 const RENT = 'V001' // 아파트 월세통합가격지수 (동향 · 예측의 기준 지표)
 // 주요 금리 동향에 그리는 금리 세 가지. 지표는 고정이고, 값은 매일 수집으로 바뀐다.
 const RATES = [['V043', '기준금리'], ['V045', '국고채 3년'], ['V056', '주택담보대출(신규)']] as const
-const HOME_VARS = [RENT, 'V002', 'V026', ...RATES.map(([id]) => id)]
+// '.N' 은 전국 가격지수의 수집 단위다(변수 ID 는 같고 scope 가 nation). Overview 의 지역 '전국'이 쓴다
+const HOME_VARS = [RENT, 'V002', 'V026', ...RATES.map(([id]) => id), ...PRICE_INDICES.map((entry) => `${entry.var}.N`)]
+const NATION = '전국'
+const OVERVIEW_REGIONS = [NATION, ...SIDO]
 const CHART_YEARS = 5 // 홈의 차트가 보여 주는 기간
 const COLORS = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)']
 const MAP_METRICS = [['V002', '매매가격'], ['V026', '전세가격'], [RENT, '월세가격']] as const
@@ -126,10 +129,10 @@ function OutlookChart({ metric, price, region, item, research, view, setView }: 
   metric: Metric; price: PriceIndex; region: string; item: ResearchRegion | null; research: ResearchForecast | null; view: ChartView; setView: (view: ChartView) => void
 }) {
   const box = useRef<HTMLDivElement>(null)
-  useIndicatorView(box, [`${price.var}:sido`], 'index')
+  useIndicatorView(box, [`${price.var}:${region === NATION ? 'nation' : 'sido'}`], 'index')
   const tabs = (
     <div className="text-tabs" role="group" aria-label="차트 값">
-      {VIEWS.filter(([value]) => value !== 'prob' || price.key === 'rent').map(([value, label]) =>
+      {VIEWS.filter(([value]) => value !== 'prob' || (price.key === 'rent' && region !== NATION)).map(([value, label]) =>
         <button key={value} type="button" aria-pressed={view === value} onClick={() => setView(value)}>{label}</button>)}
     </div>
   )
@@ -297,6 +300,28 @@ function outlookSentences(item: ResearchRegion, research: ResearchForecast, regi
   return sentences
 }
 
+/** 향후 6개월 급등·급락 경보가 난 시도 (예측을 공개한 시도만). */
+function alertCounts(research: ResearchForecast | null) {
+  if (!research) return null
+  const shown = research.regions.map((entry) => ({ region: entry.region, h6: horizonOf(entry, 6) })).filter((entry) => entry.h6?.published)
+  return {
+    of: shown.length,
+    up: shown.filter((entry) => entry.h6?.alert === 'up').map((entry) => entry.region),
+    down: shown.filter((entry) => entry.h6?.alert === 'down').map((entry) => entry.region),
+  }
+}
+
+/** 전국을 고른 때의 전망 문장: 연구 모형은 17개 시도별로 예측하므로 전국 예측값은 없고, 시도별 경보 현황만 옮긴다. */
+function nationOutlookSentences(research: ResearchForecast): string[] {
+  const counts = alertCounts(research)
+  if (!counts) return []
+  const part = (label: string, names: string[]) => (names.length ? `${label} ${names.length}곳(${names.join('·')})` : `${label} 없음`)
+  return [
+    '전망은 17개 시도별 연구 모형의 예측이라 전국 예측값은 따로 내지 않습니다.',
+    `예측을 공개한 ${counts.of}개 시도의 향후 6개월: ${part('급등 경보', counts.up)}, ${part('급락 경보', counts.down)}.`,
+  ]
+}
+
 /** 정책 문장 속 대책 이름을 그 대책의 화면으로 잇는다. 문장에서 이름을 찾지 못한 대책은 문장 뒤에 따로 잇는다 (줄을 늘리지 않으려고 이름 자체를 링크로 쓴다). */
 function PolicyLine({ text, items }: { text: string; items: RegionPolicy[] }) {
   const hits = items
@@ -378,11 +403,18 @@ function Outlook({ series, research }: { series: Loaded<Bundle>; research: Loade
   )
   const data = current(facts.data)
   const written = current(brief.data)
+  const nation = region === NATION
   const item = regionOf(research.data, region)
   const h3 = horizonOf(item, 3)
   const h6 = horizonOf(item, 6)
-  const metric = series.data?.metrics.find((entry) => entry.var === price.var && entry.scope === 'sido')
+  // 전국은 따로 수집한 전국 지수(scope nation), 시도는 17개 시도 계열
+  const metric = series.data?.metrics.find((entry) => entry.var === price.var && entry.scope === (nation ? 'nation' : 'sido'))
   const query = `region=${encodeURIComponent(region)}`
+  const alerts = alertCounts(research.data)
+  const chooseRegion = (name: string) => {
+    setRegion(name)
+    if (name === NATION && view === 'prob') setView('mom')   // 급등락 확률은 시도별 예측에만 있다
+  }
 
   return (
     <section aria-labelledby="outlook-title">
@@ -407,7 +439,7 @@ function Outlook({ series, research }: { series: Loaded<Bundle>; research: Loade
               </div>
             </div>
             <label className="seg-group"><span className="seg-label">지역</span>
-              <select value={region} onChange={(event) => setRegion(event.target.value)}>{SIDO.map((name) => <option key={name}>{name}</option>)}</select>
+              <select value={region} onChange={(event) => chooseRegion(event.target.value)}>{OVERVIEW_REGIONS.map((name) => <option key={name}>{name}</option>)}</select>
             </label>
             <div className="seg-group" role="group" aria-label="동향을 볼 기간">
               <span className="seg-label">동향 기간</span>
@@ -425,13 +457,21 @@ function Outlook({ series, research }: { series: Loaded<Bundle>; research: Loade
                 {data ? (
                   <>
                     <p className={`ol-vmain ${toneOf(data.headline.direction)}`}><strong>{data.headline.word}</strong><span>{data.headline.change}</span></p>
-                    <p className="ol-vsub">월평균 {data.headline.monthly} · {data.headline.of}개 시도 중 {data.headline.rank}위</p>
+                    <p className="ol-vsub">월평균 {data.headline.monthly} · {data.headline.rank != null
+                      ? `${data.headline.of}개 시도 중 ${data.headline.rank}위`
+                      : `${data.headline.of}개 시도 중 상승 ${data.headline.up ?? 0}곳 · 하락 ${data.headline.down ?? 0}곳`}</p>
                   </>
                 ) : facts.status === 'error' || facts.status === 'empty' ? <p className="ol-vsub">지표를 받지 못했습니다.</p> : <p className="ol-vsub">계산하는 중…</p>}
               </div>
               {rent ? <div className="ol-verdict">
                 <p className="ol-vlabel">전망 · 향후 6개월</p>
-                {h6?.published && h6.change_pct != null ? (
+                {nation ? (
+                  // 연구 모형은 17개 시도별로 예측한다. 전국은 예측값 대신 시도별 경보 현황을 보여 준다
+                  alerts ? <>
+                    <p className="ol-vmain tone-flat"><strong>시도별 예측</strong></p>
+                    <p className="ol-vsub">급등 경보 {alerts.up.length}곳 · 급락 경보 {alerts.down.length}곳 (향후 6개월, {alerts.of}개 시도)</p>
+                  </> : research.status === 'error' ? <p className="ol-vsub">예측을 받지 못했습니다.</p> : <p className="ol-vsub">불러오는 중…</p>
+                ) : h6?.published && h6.change_pct != null ? (
                   <>
                     <p className={`ol-vmain ${toneOf(h6.change_pct)}`}>
                       <strong>{trendWord(h6.change_pct, 6)}</strong><span>{pct(h6.change_pct)}</span>
@@ -460,7 +500,8 @@ function Outlook({ series, research }: { series: Loaded<Bundle>; research: Loade
               {rent && (
                 <>
                   <h4>향후 6개월 전망</h4>
-                  {research.data && item ? outlookSentences(item, research.data, region).map((sentence) => <p key={sentence}>{sentence}</p>)
+                  {research.data && nation ? nationOutlookSentences(research.data).map((sentence) => <p key={sentence}>{sentence}</p>)
+                    : research.data && item ? outlookSentences(item, research.data, region).map((sentence) => <p key={sentence}>{sentence}</p>)
                     : research.status === 'empty' ? <p className="note">예측 결과가 아직 없습니다.</p>
                       : research.status === 'error' ? <p className="note">{research.message} <button type="button" className="text-button" onClick={research.reload}>다시 시도</button></p>
                         : <Loading label="예측을 불러오고 있습니다…" lines={2} />}
@@ -468,9 +509,10 @@ function Outlook({ series, research }: { series: Loaded<Bundle>; research: Loade
               )}
             </div>
             <p className="ol-links">
-              <Link to={`/region?${query}&months=${months}&focus=${price.key}`} className="more">{region} 지역별 동향 »</Link>
-              {rent && <Link to={`/forecast?${query}`} className="more">예측 자세히 »</Link>}
-              <Link to={`/region/report?${query}`} className="more">지역 검토 보고서 »</Link>
+              {/* 지역별 동향·검토 보고서는 17개 시도 화면이다 */}
+              {!nation && <Link to={`/region?${query}&months=${months}&focus=${price.key}`} className="more">{region} 지역별 동향 »</Link>}
+              {rent && <Link to={nation ? '/forecast' : `/forecast?${query}`} className="more">{nation ? '시도별 예측 보기 »' : '예측 자세히 »'}</Link>}
+              {!nation && <Link to={`/region/report?${query}`} className="more">지역 검토 보고서 »</Link>}
             </p>
           </div>
 

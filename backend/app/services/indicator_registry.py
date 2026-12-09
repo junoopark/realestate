@@ -61,6 +61,7 @@ class Output:
     match: str | None = None
     regions: tuple | None = None
     rename: tuple = ()  # ((수집 지역명, 패널 지역명), …) — frozen dataclass 라 dict 대신 tuple
+    create: bool = False  # 기본 패널에 이 계열이 없으면 만든다 (전처리본에 없던 전국 계열 등). 이름·단위는 같은 변수의 sido 계열을 따른다
 
     @property
     def rename_map(self) -> dict:
@@ -144,6 +145,17 @@ REGISTRY: list[IndicatorSpec] = [
                   params={"statbl_id": "A_2024_00054", "item": "지수"},
                   note="API 는 현행 계열(2015.06~). 그 이전 구지수 연결 구간과 서울 구 학습용 역산 계열은 기본 패널 값을 유지",
                   outputs=(Output("sido"),)),
+    # 전국 계열: 위 세 가격지수의 같은 표에서 '전국' 행만 받는다. 홈 Overview 의 지역 '전국'(동향 숫자·차트)이 쓴다.
+    # 전처리본(기본 패널)에는 전국 계열이 없어 처음 수집할 때 패널 계열을 만든다(Output.create). 시작 시점부터 한 번에 받는다.
+    IndicatorSpec("V001.N", "월세통합가격지수(전국)", "rental", "R-ONE", scope="nation", var="V001", release=REL_REB,
+                  params={"statbl_id": "A_2024_00054", "item": "지수"}, note="R-ONE 전국 행 그대로",
+                  outputs=(Output("nation", regions=("전국",), create=True),)),
+    IndicatorSpec("V026.N", "아파트 전세가격지수(전국)", "finance", "R-ONE", scope="nation", var="V026", release=REL_REB,
+                  params={"statbl_id": "A_2024_00050", "item": "지수"}, note="R-ONE 전국 행 그대로",
+                  outputs=(Output("nation", regions=("전국",), create=True),)),
+    IndicatorSpec("V002.N", "아파트 매매가격지수(전국)", "finance", "R-ONE", scope="nation", var="V002", release=REL_REB,
+                  params={"statbl_id": "A_2024_00045", "item": "지수"}, note="R-ONE 전국 행 그대로",
+                  outputs=(Output("nation", regions=("전국",), create=True),)),
     IndicatorSpec("V003", "아파트 전세가율", "finance", "R-ONE", unit="%", release=REL_REB,
                   params={"statbl_id": "A_2024_00072", "item": "매매가격 대비 전세가격", "gu": True},
                   note="첫 공표 이전 역산 구간은 기본 패널 값을 유지", outputs=SIDO_AND_GU),

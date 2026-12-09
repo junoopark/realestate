@@ -415,3 +415,52 @@ def test_endpoints(local_database, monkeypatch):
         assert failed.status_code == 503 and "khmi" not in failed.text.lower()
         spec = client.get("/api/openapi.json").json()
         assert "/ai/region/facts" in spec["paths"] and "/ai/region/brief" in spec["paths"]
+
+
+# ── 전국 ──
+
+def nation_metrics():
+    """시도 계열에 더해 전국 가격지수(변수 ID@nation). 전국은 매달 0.5 씩 오른다."""
+    def nation(var, values):
+        return {"var": var, "label": var, "scope": "nation", "periods": PERIODS, "series": {"전국": values}, "source": "R-ONE X",
+                "source_name": "한국부동산원", "source_url": "https://example.org", "fetched_at": "2026-11-29T00:00:00+00:00"}
+    return {**metrics(), "V001@nation": nation("V001", line(102.0, 0.5)), "V026@nation": nation("V026", line(100.0, -0.1)),
+            "V002@nation": nation("V002", line(100.0, 0.0))}
+
+
+NATION_POLICY = {"zone": None, "as_of": "2026-11-21",
+                 "latest": {**POLICY["latest"], "direct": False, "applies": ""}, "rule": {**POLICY["rule"], "direct": False, "applies": ""}}
+
+
+def test_nation_facts_have_no_rank_but_the_sido_average_and_counts():
+    facts = rb.region_facts("전국", 3, nation_metrics(), NATION_POLICY)
+    head = facts["headline"]
+    assert facts["region"] == "전국" and head["rank"] is None and head["of"] == 17
+    assert head["change"] == f"{(102.0 / 100.5 - 1) * 100:+.1f}%" and head["now"] == "102.0"
+    # 서울은 3개월에 +3, 나머지는 k*0.01*3 만큼: 플러스는 서울과 k>=2 인 시도(반올림해 0.1 이상)
+    assert head["up"] + head["down"] <= 17 and head["up"] >= 1 and head["down"] == 0
+    by_id = {fact["id"]: fact["text"] for fact in facts["facts"]}
+    assert "위입니다" not in by_id["F2"] and "17개 시도 평균은" in by_id["F2"]
+    assert "위" not in by_id["F3"].split("변화율은")[1]
+    assert {row["key"] for row in facts["rows"]} == {"rent", "jeonse", "sale"}  # 수급·전세가율 등은 시도만
+    assert all(row["rank"] is None for row in facts["rows"])
+    assert not any(fact["id"] == "P1" for fact in facts["facts"])  # 전국은 규제지역 상태가 없다
+    assert "이 지역에 해당하는" not in by_id["P2"]
+    assert not rb.check([S(sentence["text"], *sentence["facts"]) for sentence in rb.rule_sentences(facts)], facts["facts"])
+
+
+def test_nation_endpoint_and_missing_nation_series(monkeypatch):
+    from app.main import app
+    monkeypatch.setattr(rb, "load_metrics", nation_metrics)
+    monkeypatch.setattr(rb, "load_policy", lambda region: NATION_POLICY if region == "전국" else NO_POLICY)
+    with TestClient(app) as client:
+        response = client.get("/ai/region/facts", params={"region": "전국", "months": 3})
+        assert response.status_code == 200 and response.json()["headline"]["rank"] is None
+        brief = client.get("/ai/region/brief", params={"region": "전국", "months": 3})
+        assert brief.status_code == 200 and brief.json()["sentences"]
+        assert client.get("/ai/region/facts", params={"region": "수도권", "months": 3}).status_code == 404
+    monkeypatch.setattr(rb, "load_metrics", metrics)  # 전국 계열을 아직 수집하지 않았으면 자료 없음
+    rb._briefs.clear()
+    cache.clear("ai:")
+    with TestClient(app) as client:
+        assert client.get("/ai/region/facts", params={"region": "전국", "months": 3}).status_code == 404

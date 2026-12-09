@@ -193,3 +193,45 @@ def test_unsold_zero_fill_when_gu_total_matches(db):
     assert got[("마포구", "2026-08")] == 0.0 and got[("강남구", "2026-08")] == 10.0
     assert ("마포구", "2026-09") not in got  # 구 합계 ≠ 서울 값이면 채우지 않는다
     assert not any(r == "송파구" for r, _ in got) and len(SEOUL_GU) == 25
+
+
+def test_nation_price_index_creates_its_panel_series_and_keeps_history(db):
+    """전국 가격지수(V001.N): 전처리본에 없는 전국 계열을 처음 수집할 때 만들고, 원자료 전부로 채운다."""
+    with Session(get_engine()) as s:
+        seed_panel(s, {**panel(), "metrics": [*panel()["metrics"], {
+            "var": "V001", "column": "Y_V001_월세통합가격지수(구지수연결)", "label": "부동산원 월세통합가격지수(구지수연결)", "unit": "2021.6=100",
+            "freq": "M", "scope": "sido", "periods": P, "series": {"서울": [100.0, 100.5, 101.0], "부산": [99.0, 99.0, 99.1]},
+            "source": "R-ONE", "method": "", "release": ""}]})
+    rows = [("전국", "2026-07", 101.0, "지수"), ("전국", "2026-08", 101.4, "지수"), ("전국", "2026-09", 101.9, "지수"),
+            ("서울", "2026-09", 103.0, "지수"), ("수도권", "2026-09", 102.0, "지수")]
+    spec = get_spec("V001.N")
+    assert spec.scope == "nation" and spec.var_id == "V001"
+    got, _ = pipeline._rone_rows(FakeRoneTree(rows), spec, "2026-07", "2026-09")
+    assert {r for r, _, _ in got} == {"전국"}  # 시도·권역 행은 받지 않는다
+    with Session(get_engine()) as s:
+        result = pipeline.refresh_variable(s, spec, force=True, client=FakeRoneTree(rows))
+        assert result["status"] == "ok" and result["panel_written"] == 3
+        made = s.execute(select(IndicatorSeries).where(IndicatorSeries.var_id == "V001", IndicatorSeries.scope == "nation")).scalars().one()
+        assert made.label == "부동산원 월세통합가격지수(구지수연결)" and made.unit == "2021.6=100"
+        assert made.periods == ["2026-07", "2026-08", "2026-09"]
+        sid = made.id
+    assert values(sid) == {("전국", "2026-07"): 101.0, ("전국", "2026-08"): 101.4, ("전국", "2026-09"): 101.9}
+
+    # 기본 패널을 다시 적재하면 전국 계열은 지워진다. 다음 수집이 최근 구간만 받아도 받아 둔 원자료 전부로 다시 만든다
+    with Session(get_engine()) as s:
+        seed_panel(s, {**panel(), "metrics": [*panel()["metrics"], {
+            "var": "V001", "column": "Y_V001_월세통합가격지수(구지수연결)", "label": "부동산원 월세통합가격지수(구지수연결)", "unit": "2021.6=100",
+            "freq": "M", "scope": "sido", "periods": P, "series": {"서울": [100.0, 100.5, 101.0]}, "source": "R-ONE", "method": "", "release": ""}]})
+        assert s.get(IndicatorSeries, sid) is None
+        later = [("전국", "2026-09", 101.9, "지수"), ("전국", "2026-10", 102.3, "지수")]
+        assert pipeline.refresh_variable(s, spec, force=True, client=FakeRoneTree(later))["status"] == "ok"  # 가짜 R-ONE 은 최근 두 달만 준다
+        assert s.get(IndicatorSeries, sid).periods == ["2026-07", "2026-08", "2026-09", "2026-10"]
+    assert values(sid)[("전국", "2026-07")] == 101.0 and values(sid)[("전국", "2026-10")] == 102.3
+
+    # 묶음 응답: 'V001.N' 을 요청하면 전국 계열이 변수 V001 · scope nation 으로 온다. 'V001' 만 요청하면 시도 계열만
+    from app.main import app
+    with TestClient(app) as client:
+        both = client.get("/indicators/bundle", params={"vars": "V001,V001.N"}).json()["metrics"]
+        assert {(m["var"], m["scope"]) for m in both} >= {("V001", "nation")}
+        nation = next(m for m in both if m["scope"] == "nation")
+        assert list(nation["series"]) == ["전국"] and nation["live"] is True

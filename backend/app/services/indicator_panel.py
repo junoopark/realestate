@@ -214,7 +214,20 @@ def apply_outputs(session: Session, spec, rows: list[tuple]) -> dict:
     화면이 쓰는 것만: 패널 계열에 이미 있는 지역(또는 outputs.regions)과 계열 시작 시점 이후만 쓴다."""
     from app.services.indicator_pipeline import _dialect_insert, _same, month_range
     written = targets = 0
-    for o, s in _targets(session, spec):
+    pairs = _targets(session, spec)
+    made = {o for o, _ in pairs}
+    for o in getattr(spec, "outputs", ()) or ():
+        if o.create and o not in made:
+            created = _create_series(session, spec, o)
+            if created is not None:
+                pairs.append((o, created))
+                # 새 계열은 이번에 받은 구간만이 아니라 지금까지 받아 둔 원자료 전부로 채운다
+                # (기본 패널을 다시 적재하면 전처리본에 없는 이 계열은 지워지고, 다음 수집은 최근 구간만 받기 때문)
+                from app.db.models import IndicatorObservation
+                stored = session.execute(select(IndicatorObservation.region, IndicatorObservation.period, IndicatorObservation.value)
+                                         .where(IndicatorObservation.variable_id == spec.id)).all()
+                rows = [*((r, p, v) for r, p, v in stored if v is not None), *rows]
+    for o, s in pairs:
         targets += 1
         rename = o.rename_map
         allowed = set(o.regions) if o.regions else set(session.execute(
@@ -251,6 +264,24 @@ def apply_outputs(session: Session, spec, rows: list[tuple]) -> dict:
         if n and len(newp) >= n and s.provisional_from != newp[-n]:  # 마지막 n개월은 잠정(화면에서 옅게)
             s.provisional_from = newp[-n]
     return {"targets": targets, "written": written}
+
+
+def _create_series(session: Session, spec, output) -> IndicatorSeries | None:
+    """전처리본에 없던 계열(예: 전국 가격지수)을 패널에 만든다. 이름·단위·주기는 같은 변수의 sido 계열을 따른다."""
+    base = session.execute(select(IndicatorSeries).where(IndicatorSeries.var_id == spec.var_id, IndicatorSeries.scope == "sido")
+                           .order_by(IndicatorSeries.sort_order)).scalars().first()
+    if base is None:
+        return None
+    column = f"{base.column_name}[{output.scope}]"
+    last = session.execute(select(func.max(IndicatorSeries.sort_order))).scalar() or 0
+    series = IndicatorSeries(
+        id=f"{output.scope}:{column}"[:80], var_id=spec.var_id, scope=output.scope, column_name=column, label=base.label,
+        unit=base.unit, freq=base.freq, periods=[], source=f"{spec.source} {(spec.params or {}).get('statbl_id', '')}".strip(),
+        method=spec.note or "Open API 원자료", release=spec.release or base.release, filled=0, provisional_from=None,
+        sort_order=last + 1, dataset="open-api", loaded_at=utc_now())
+    session.add(series)
+    session.flush()
+    return series
 
 
 def live_series(session: Session, specs) -> dict:

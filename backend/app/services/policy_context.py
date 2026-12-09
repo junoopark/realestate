@@ -89,6 +89,18 @@ def applies(policy: dict, region: str, share: float | None, zones: dict | None =
     return applies_to(policy, region, share, zones)[1]
 
 
+def national_policy(ledger: dict | None) -> dict:
+    """전국의 정책 맥락: 규제지역 상태는 없고(지역마다 다르다), 가장 최근의 주요 대책과 대출·규제 조치만.
+    '이 지역에 해당하는'이라는 말을 붙이지 않게 direct 는 False 로 둔다."""
+    rows = [{"id": item["id"], "short": item.get("short") or item["name"], "name": item["name"], "date": item["date"], "kind": item.get("kind", ""),
+             "status": item.get("status", ""), "summary": item.get("summary", ""), "direct": False, "applies": ""}
+            for item in sorted((ledger or {}).get("policies") or [], key=lambda entry: entry.get("date", ""), reverse=True)
+            if item.get("id") and item.get("date") and item.get("name")]
+    latest = rows[0] if rows else None
+    rule = next((row for row in rows if row["kind"] in RULE_KINDS and row is not latest), None)
+    return {"zone": None, "latest": latest, "rule": rule}
+
+
 def region_policy(region: str, zones: dict | None, ledger: dict | None) -> dict:
     """한 지역의 정책 맥락: 규제지역 상태, 가장 최근의 주요 대책, 가장 최근의 대출·규제 조치.
 
