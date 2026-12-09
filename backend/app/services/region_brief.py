@@ -85,19 +85,30 @@ def _start_period(today: datetime | None = None) -> str:
     return f"{months // 12}-{months % 12 + 1:02d}"
 
 
+def _bundle(base: str, vars: list[str], timeout) -> list[dict]:
+    response = requests.get(base + "/indicators/bundle", params={"vars": ",".join(vars), "start": _start_period()},
+                            timeout=timeout, headers={"User-Agent": "KHMI-AI/0.1 (region briefing)"})
+    response.raise_for_status()
+    return response.json()["metrics"]
+
+
 def fetch_metrics() -> dict[str, dict]:
     base = os.getenv("INDICATOR_API_BASE", "").strip().rstrip("/") or "https://www.khmi.kr/api"
     try:
-        response = requests.get(base + "/indicators/bundle", params={"vars": ",".join(VARS + NATION_SPECS), "start": _start_period()},
-                                timeout=(5, 30), headers={"User-Agent": "KHMI-AI/0.1 (region briefing)"})
-        response.raise_for_status()
-        metrics = response.json()["metrics"]
+        metrics = _bundle(base, VARS, (5, 30))
     except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
         raise UpstreamError("지표 API 에서 자료를 받지 못했습니다.") from exc
-    # 같은 변수가 지역 단위별(sido·gu·seoul·nation)로 온다. 17개 시도 계열은 변수 ID 로, 전국 가격지수는 '변수 ID@nation' 으로 둔다.
+    # 같은 변수가 지역 단위별(sido·gu·seoul)로 오므로 17개 시도 계열만 쓴다.
     out = {metric["var"]: metric for metric in metrics if metric.get("scope") == "sido"}
+    # 전국 가격지수는 따로 묻는다. 아직 수집하지 않았으면 지표 API 가 그 자리에서 외부 기관을 불러 느리거나 실패할 수 있다
+    # (2026-12-09: 한 요청에 섞어 물었다가 17개 시도 동향까지 503 이 됐다). 실패하면 전국만 '자료 없음'이 된다.
     indexes = {spec[1] for spec in INDEXES}
-    out.update({f"{metric['var']}@nation": metric for metric in metrics if metric.get("scope") == "nation" and metric["var"] in indexes})
+    try:
+        nation = _bundle(base, NATION_SPECS, (5, 10))
+    except (requests.RequestException, ValueError, KeyError, TypeError):
+        logger.warning("전국 가격지수를 받지 못했습니다 (17개 시도 동향은 그대로 제공)")
+        nation = []
+    out.update({f"{metric['var']}@nation": metric for metric in nation if metric.get("scope") == "nation" and metric["var"] in indexes})
     return out
 
 
