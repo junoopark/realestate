@@ -75,7 +75,12 @@ def check(body: ResearchRunIn) -> None:
     names = [x.region for x in r.regions]
     if sorted(names) != sorted(SIDO):
         raise Rejected(422, "regions 에 17개 시도가 한 번씩 있어야 합니다.")
-    for x in r.regions:
+    if r.nation is not None:
+        if r.nation.region != "전국":
+            raise Rejected(422, "nation.region 은 '전국'이어야 합니다.")
+        if not set(r.nation.weights) <= set(SIDO):
+            raise Rejected(422, "nation.weights 에 17개 시도가 아닌 지역이 있습니다.")
+    for x in [*r.regions, *([r.nation] if r.nation is not None else [])]:
         if [e.h for e in x.horizons] != horizons:
             raise Rejected(422, f"{x.region}: 예측 기간이 horizons({horizons})와 다릅니다.")
         for e in x.horizons:

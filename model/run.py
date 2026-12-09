@@ -61,14 +61,18 @@ def main():
     if args.values:
         table = pd.read_csv(args.values, encoding="utf-8-sig")
         source = {"input": Path(args.values).name}
+        nation = None
     else:
         bundle = panel.load_bundle(args.bundle)
         notes = {}
         table = inputs.build_inputs(bundle, notes=notes)
         source = {"input": "indicators/bundle?set=all", "bundle_generated": bundle.get("generated")}
+        nation = inputs.nation_index(bundle)
         if notes:       # 광주·전남 통합 뒤 통합값을 비중으로 나눈 변수: {변수: {share_gwangju, months}}
             source["gj_split"] = {v: {"share_gwangju": round(i["share_gwangju"], 6), "months": i["months"]} for v, i in notes.items()}
     source.update({"repo": "realestate", "commit": git_commit(), "input_sha256": fingerprint(table)})
+    if nation is not None:   # 전국 지수가 바뀌면(첫 수집 포함) 다시 학습하도록 지문에 넣는다
+        source["input_sha256"] = hashlib.sha256((source["input_sha256"] + nation.round(6).to_csv()).encode("utf-8")).hexdigest()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     if api and not args.force:
@@ -83,7 +87,7 @@ def main():
         print(f"화면의 실행: {live.get('decision_month') or '없음'} · 지문 {'다름' if live.get('active') else '-'} → 학습합니다.")
 
     result, backtests = predict.forecast(table, source=source, decision_month=args.decision_month, quick=args.quick,
-                                         log=lambda m: print(m, flush=True))
+                                         log=lambda m: print(m, flush=True), nation=nation)
     (out / "skipped.json").unlink(missing_ok=True)
     table.to_csv(out / "inputs.csv", index=False, encoding="utf-8-sig")
     for h, bt in backtests.items():
@@ -101,6 +105,9 @@ def main():
             e = next(x for x in r["horizons"] if x["h"] == h)
             print(f"   {r['region']:<3} {'공개' if e['published'] else '보류'}  {e['change_pct']}% [{e['lo_pct']}, {e['hi_pct']}]  "
                   f"P↑{e['p_up']} P↓{e['p_down']}  skill {e['backtest']['skill']}")
+        if result.get("nation"):
+            e = next(x for x in result["nation"]["horizons"] if x["h"] == h)
+            print(f"   전국 {'공개' if e['published'] else '보류'}  {e['change_pct']}% [{e['lo_pct']}, {e['hi_pct']}]  skill {e['backtest']['skill']}")
 
     if api:
         try:

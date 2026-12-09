@@ -160,6 +160,17 @@ def feature_values(spec, base: pd.DataFrame, hh: pd.DataFrame, pop: pd.DataFrame
     return values.reindex(columns=REGIONS)
 
 
+def nation_index(bundle: dict) -> pd.Series | None:
+    """전국 월세통합가격지수(행 = PeriodIndex). 번들에 전국 계열이 없으면 None — 그러면 전국 예측을 내지 않는다."""
+    try:
+        table = panel.series(bundle, TARGET["var"], TARGET["series"], "nation")
+    except panel.PanelError:
+        return None
+    values = table.iloc[:, 0].dropna()
+    values.index = pd.PeriodIndex(values.index, freq="M")
+    return values.sort_index()
+
+
 def build_inputs(bundle: dict, start: pd.Period = BUFFER_START, notes: dict | None = None) -> pd.DataFrame:
     """서비스 패널로 만든 입력표. 열 구성과 순서는 연구 입력표와 같다. notes 를 주면 광주·전남 비중 분할 내역을 적는다."""
     features = load_features()

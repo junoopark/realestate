@@ -91,6 +91,12 @@ class ResearchRegionOut(BaseModel):
     horizons: list[ResearchHorizonOut]
 
 
+class ResearchNationOut(ResearchRegionOut):
+    """전국: 따로 학습하지 않고 17개 시도 예측 변화율을 가중합한 값. 급등·급락 확률은 없다(p_up · p_down · alert 가 null)."""
+    weights: dict[str, float] = Field(default_factory=dict, description="시도별 가중치(합 1). 시도·전국 지수의 최근 월간 변화로 추정")
+    weights_period: str | None = Field(default=None, description="가중치를 추정한 기간")
+
+
 class ResearchPooledOut(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
     from_: str | None = Field(default=None, alias="from", description="백테스트 첫 결정월")
@@ -143,6 +149,7 @@ class ResearchForecastOut(BaseModel):
     carried_features: list[ResearchCarriedOut] = Field(description="아직 공표되지 않아 최근 값으로 채운 설명변수")
     missing_features: list[str] = Field(default_factory=list, description="일부 지역이 비어 학습창 중앙값으로 채운 설명변수")
     regions: list[ResearchRegionOut]
+    nation: ResearchNationOut | None = Field(default=None, description="전국 예측(17개 시도 예측의 가중합). 전국 지수가 없던 실행에는 없다")
     summary: dict[str, ResearchSummaryOut] = Field(description="예측 기간(문자열 '3'·'6')별 요약")
     notes: list[str]
 

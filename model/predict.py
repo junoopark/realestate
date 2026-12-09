@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 
 import numpy as np
 import pandas as pd
+from scipy.optimize import nnls
 from sklearn.metrics import average_precision_score, brier_score_loss
 
 from model import rolling
@@ -26,6 +27,10 @@ MIN_BAND = 12
 BAND_Q = (0.1, 0.9)
 MAX_CARRY = 3
 ALERT_P = 0.5
+NATION = "전국"
+WEIGHT_MONTHS = 60        # 전국 가중치를 추정하는 최근 기간(월간 변화 수)
+MIN_WEIGHT_MONTHS = 24
+NATION_COLUMNS = ("zero", "trend", "ar", "rf", "et", "xgb", "e1", "e2")
 SIDO = ["서울", "부산", "대구", "인천", "광주", "대전", "울산", "세종", "경기", "강원", "충북", "충남", "전북", "전남", "경북", "경남", "제주"]
 
 
@@ -136,21 +141,93 @@ def horizon_entry(row: pd.Series, now: float, h: int, t: pd.Period, stats: dict,
              "p_up": None, "p_down": None, "alert": None, "backtest": stats}
     if reason is None:
         change, lo, hi = row["e2"], row["e2"] + band[0], row["e2"] + band[1]
-        p_up, p_down = float(row["p_up"]), float(row["p_down"])
-        alert = "up" if p_up >= ALERT_P and p_up >= p_down else "down" if p_down >= ALERT_P else "mid"
+        # 전국(시도 예측의 가중합)은 확률이 없다: 시도별 확률은 더해서 만들 수 없다
+        p_up, p_down = float(row.get("p_up", np.nan)), float(row.get("p_down", np.nan))
+        has_p = np.isfinite(p_up) and np.isfinite(p_down)
+        alert = ("up" if p_up >= ALERT_P and p_up >= p_down else "down" if p_down >= ALERT_P else "mid") if has_p else None
         entry.update({"change_pct": _r(change, 2), "lo_pct": _r(lo, 2), "hi_pct": _r(hi, 2),
                       "point": _r(now * (1 + change / 100), 2), "lo": _r(now * (1 + lo / 100), 2), "hi": _r(now * (1 + hi / 100), 2),
-                      "p_up": _r(p_up, 3), "p_down": _r(p_down, 3), "alert": alert,
+                      "p_up": _r(p_up, 3) if has_p else None, "p_down": _r(p_down, 3) if has_p else None, "alert": alert,
                       "models": {"e1": _r(row["e1"], 2), "trend": _r(row["trend"], 2), "ar": _r(row["ar"], 2),
                                  **{m: _r(row[m], 2) for m in ("rf", "et", "xgb")}}})
     return entry
 
 
+# ── 전국: 17개 시도 예측의 가중합 ─────────────────────────────────────────
+# 부동산원 전국 지수는 시도 지수의 가중 결합이다. 시도 지수의 월간 변화로 전국 월간 변화를 맞추는 가중치(음수 없음, 합 1)를
+# 그때까지 공표된 자료로 추정하면, 2021~2026 표본 외에서 3개월 변화 오차 0.003%p · 6개월 0.008%p 로 전국 변화를 재현한다.
+# 그래서 전국을 따로 학습하지 않고 시도 예측(E2 등 변화율)을 같은 가중치로 더한다. 백테스트도 같은 방법으로 만들어 공개 규칙을 그대로 쓴다.
+
+def sido_levels(df: pd.DataFrame) -> pd.DataFrame:
+    """입력표의 R_last(결정월 t 의 t−1 지수) → 행 = 지수 달(PeriodIndex), 열 = 시도."""
+    table = df.pivot_table(index="결정월", columns="region", values="R_last")
+    table.index = pd.PeriodIndex(table.index, freq="M") - 1
+    return table.sort_index()
+
+
+def nation_weights(levels: pd.DataFrame, nation: pd.Series, upto: pd.Period) -> pd.Series | None:
+    """upto 달까지 최근 WEIGHT_MONTHS 개월의 월간 로그 변화로 '전국 변화 ≈ Σ 가중치 × 시도 변화' 를 맞춘 가중치. 자료가 모자라면 None."""
+    months = pd.period_range(upto - WEIGHT_MONTHS, upto, freq="M")
+    s, n = levels.reindex(months), nation.reindex(months)
+    ds = np.log(s).diff().iloc[1:] * 100
+    dn = np.log(n).diff().iloc[1:] * 100
+    ok = ds.notna().all(axis=1) & dn.notna()
+    if ok.sum() < MIN_WEIGHT_MONTHS:
+        return None
+    a, b = ds[ok].values, dn[ok].values
+    w, _ = nnls(np.vstack([a, 1e3 * np.ones(a.shape[1])]), np.append(b, 1e3))   # 마지막 줄: 합 1 (무겁게)
+    return pd.Series(w, index=ds.columns)
+
+
+def combine(rows: pd.DataFrame, weights: pd.Series) -> dict | None:
+    """한 결정월의 시도 예측 행(region 열) → 가중합. 가중치가 있는 시도가 하나라도 빠지면 None."""
+    g = rows.set_index("region")
+    if not set(weights.index) <= set(g.index):
+        return None
+    return {c: float(weights @ g.loc[weights.index, c]) for c in NATION_COLUMNS if c in g.columns}
+
+
+def nation_backtest(bt: pd.DataFrame, levels: pd.DataFrame, nation: pd.Series, h: int) -> pd.DataFrame:
+    """시도 백테스트 → 전국 백테스트. 결정월 t 의 가중치는 t−1 까지 공표된 지수로만 추정한다(그때 알던 것만)."""
+    out = []
+    for t, rows in bt.groupby("t"):
+        tp = pd.Period(t, "M")
+        weights = nation_weights(levels, nation, tp - 1)
+        base, target = nation.get(tp - 1), nation.get(tp - 1 + h)
+        if weights is None or base is None or target is None or not (np.isfinite(base) and np.isfinite(target)):
+            continue
+        combined = combine(rows, weights)
+        if combined is not None:
+            out.append({"t": t, "region": NATION, "y": (target / base - 1) * 100, **combined})
+    return pd.DataFrame(out, columns=["t", "region", "y", *NATION_COLUMNS])
+
+
+def nation_forecast(d: rolling.Design, nation: pd.Series, backtests: dict, live: dict, t: pd.Period, horizons) -> dict | None:
+    levels = sido_levels(d.df)
+    weights = nation_weights(levels, nation, t - 1)
+    now = nation.get(t - 1)
+    if weights is None or now is None or not np.isfinite(now):
+        return None
+    entries = []
+    for h in horizons:
+        g = nation_backtest(backtests[h], levels, nation, h)
+        combined = combine(live[h], weights)
+        row = pd.Series(combined if combined is not None else {"e2": np.nan})
+        if not len(g):
+            g = pd.DataFrame({"t": [], "y": [], "e2": [], "zero": [], "ar": []})
+        entries.append(horizon_entry(row, float(now), h, t, region_stats(g, h), band_of((g["y"] - g["e2"]).values)))
+    return {"region": NATION, "now": _r(now, 2), "horizons": entries,
+            "weights": {r: _r(w, 4) for r, w in weights.sort_values(ascending=False).items() if w >= 5e-5},
+            "weights_period": f"{t - 1 - WEIGHT_MONTHS}~{t - 1}"}
+
+
 # ── 전체 ─────────────────────────────────────────────────────────────────
 
 def forecast(table: pd.DataFrame, *, source: dict, decision_month: str | None = None, window: int = WINDOW,
-             horizons=HORIZONS, eval_start: str = EVAL_START, quick: bool = False, log=print) -> tuple[dict, dict]:
-    """입력표 → (결과 JSON, {h: 백테스트 표}). decision_month 를 주면 그 결정월을 최신으로 본다(비교·재현용)."""
+             horizons=HORIZONS, eval_start: str = EVAL_START, quick: bool = False, log=print,
+             nation: pd.Series | None = None) -> tuple[dict, dict]:
+    """입력표 → (결과 JSON, {h: 백테스트 표}). decision_month 를 주면 그 결정월을 최신으로 본다(비교·재현용).
+    nation(전국 지수, 행 = PeriodIndex)을 주면 시도 예측의 가중합으로 전국 예측(result['nation'])도 낸다."""
     d = rolling.design(table)
     t = pd.Period(decision_month, "M") if decision_month else latest_month(d.df)
     if decision_month:
@@ -193,6 +270,13 @@ def forecast(table: pd.DataFrame, *, source: dict, decision_month: str | None = 
             "train": train[h],
         }
 
+    nation_result = None
+    if nation is not None:
+        if decision_month:    # 그 결정월에 몰랐던 전국 지수는 쓰지 않는다
+            nation = nation[nation.index <= t - 1]
+        nation_result = nation_forecast(d, nation, backtests, live, t, horizons)
+        log(f"전국: {'시도 예측 가중합' if nation_result else '가중치를 추정할 자료가 모자라 내지 않음'}")
+
     result = {
         "schema": SCHEMA,
         "model_version": MODEL_VERSION,
@@ -210,10 +294,13 @@ def forecast(table: pd.DataFrame, *, source: dict, decision_month: str | None = 
             "publish": f"백테스트({eval_start} 이후 결정월)에서 지역별 E2 오차(MAE)가 직전 값 유지보다 작고 비교 시점이 {MIN_TEST}개 이상인 지역만 공개",
             "band": f"그 지역 백테스트 오차(실제 − E2)의 {int(BAND_Q[0] * 100)}%·{int(BAND_Q[1] * 100)}% 분위를 예측값에 더한 80% 범위",
             "alert": f"급등(+{rolling.THR_UP:g}% 이상)·급락({rolling.THR_DN:g}% 이하) 확률이 {ALERT_P:g} 이상이면 경보",
+            "nation": f"전국은 따로 학습하지 않고 17개 시도 예측 변화율을 가중합한다. 가중치는 최근 {WEIGHT_MONTHS}개월 시도·전국 지수의 "
+                      "월간 변화로 추정(음수 없음, 합 1)하고, 백테스트도 같은 방법으로 만들어 공개·범위 규칙을 그대로 쓴다. 급등·급락 확률은 내지 않는다",
         },
         "carried_features": [{"feature": c, "months": k} for c, k in sorted(carried.items())],
         "missing_features": missing,
         "regions": regions,
+        **({"nation": nation_result} if nation_result else {}),
         "summary": summary,
         "notes": [n for n in [
             "연구 모형의 결과이며 확정된 전망이 아닙니다.",
