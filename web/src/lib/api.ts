@@ -112,7 +112,13 @@ export type RegionFacts = {
   focus?: PriceFocus
   window_months: number
   period: string
-  headline: { word: string; now: string; change: string; direction: number; monthly: string; rank: number; of: number; average: string }
+  headline: {
+    word: string; now: string; change: string; direction: number; monthly: string; of: number; average: string
+    /** 17개 시도 가운데 순위. 전국은 없다 */
+    rank: number | null
+    /** 전국만: 같은 기간 변화율이 플러스·마이너스인 시도 수 */
+    up?: number | null; down?: number | null
+  }
   rows: RegionRow[]
   facts: Fact[]
   policies?: RegionPolicy[]

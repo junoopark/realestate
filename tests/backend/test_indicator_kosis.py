@@ -143,6 +143,10 @@ def test_every_output_points_to_exactly_one_panel_series():
     for spec in enabled_specs():
         for o in spec.outputs:
             cands = [m for m in metrics if m["var"] == spec.var_id and m["scope"] == o.scope and (not o.match or o.match in m["column"])]
+            if o.create and not cands:
+                # 전처리본에 없는 계열(전국 가격지수)은 첫 수집 때 만든다. 이름·단위를 따를 sido 계열이 있어야 한다
+                assert any(m["var"] == spec.var_id and m["scope"] == "sido" for m in metrics), spec.id
+                continue
             assert len(cands) == 1, (spec.id, o.scope, o.match, [m["column"] for m in cands])
             key = f"{o.scope}:{cands[0]['column']}"
             assert key not in seen, (spec.id, seen.get(key))

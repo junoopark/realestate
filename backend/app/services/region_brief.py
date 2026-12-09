@@ -41,6 +41,10 @@ LEVELS = (
 )
 UNSOLD = ("unsold", "V038", "미분양", "미분양 주택")
 VARS = [spec[1] for spec in INDEXES + LEVELS] + [UNSOLD[1]]
+NATION = "전국"
+REGIONS = (NATION, *SIDO)      # 동향 숫자·문장이 받는 지역. 전국은 가격지수 세 개만 있다(수급·전세가율 등은 시도 계열만 수집)
+# 전국 가격지수는 수집 단위가 따로다(indicator_registry 의 V001.N 등). 묶음 응답에서는 변수 ID 가 같고 scope 가 nation 이다
+NATION_SPECS = [f"{spec[1]}.N" for spec in INDEXES]
 
 BUNDLE_TTL = 15 * 60          # 지표 묶음: 운영 CDN 이 1시간 캐시하므로 15분이면 충분하다
 BRIEF_TTL = 6 * 60 * 60       # 검증을 통과한 AI 문장: 같은 자료에는 다시 부르지 않는다
@@ -84,14 +88,17 @@ def _start_period(today: datetime | None = None) -> str:
 def fetch_metrics() -> dict[str, dict]:
     base = os.getenv("INDICATOR_API_BASE", "").strip().rstrip("/") or "https://www.khmi.kr/api"
     try:
-        response = requests.get(base + "/indicators/bundle", params={"vars": ",".join(VARS), "start": _start_period()},
+        response = requests.get(base + "/indicators/bundle", params={"vars": ",".join(VARS + NATION_SPECS), "start": _start_period()},
                                 timeout=(5, 30), headers={"User-Agent": "KHMI-AI/0.1 (region briefing)"})
         response.raise_for_status()
         metrics = response.json()["metrics"]
     except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
         raise UpstreamError("지표 API 에서 자료를 받지 못했습니다.") from exc
-    # 같은 변수가 지역 단위별(sido·gu·seoul)로 오므로 17개 시도 계열만 쓴다.
-    return {metric["var"]: metric for metric in metrics if metric.get("scope") == "sido"}
+    # 같은 변수가 지역 단위별(sido·gu·seoul·nation)로 온다. 17개 시도 계열은 변수 ID 로, 전국 가격지수는 '변수 ID@nation' 으로 둔다.
+    out = {metric["var"]: metric for metric in metrics if metric.get("scope") == "sido"}
+    indexes = {spec[1] for spec in INDEXES}
+    out.update({f"{metric['var']}@nation": metric for metric in metrics if metric.get("scope") == "nation" and metric["var"] in indexes})
+    return out
 
 
 def load_metrics() -> dict[str, dict]:
@@ -167,6 +174,27 @@ def _change_stats(metric, region, back):
     return result
 
 
+def _nation_change(nation, sido, back):
+    """전국 지수의 최신 시점에서 back 개월 전 대비 변화율과, 같은 달 기준 17개 시도의 평균·플러스/마이너스 시도 수(순위는 없다)."""
+    index = _latest(nation["series"].get(NATION) or []) if nation else None
+    if index is None:
+        return None
+    period = nation["periods"][index]
+    now, before = _at(nation, NATION, index), _at(nation, NATION, index - back)
+    result = {"period": period, "now": now, "change": (now / before - 1) * 100 if now is not None and before else None, "rank": None}
+    if sido and period in sido["periods"]:
+        at = sido["periods"].index(period)
+        changes = []
+        for name in SIDO:
+            value, old = _at(sido, name, at), _at(sido, name, at - back)
+            if value is not None and old:
+                changes.append((value / old - 1) * 100)
+        if changes:
+            result.update(of=len(changes), average=sum(changes) / len(changes),
+                          up=sum(1 for value in changes if round(value, 1) > 0), down=sum(1 for value in changes if round(value, 1) < 0))
+    return result
+
+
 def _level_stats(metric, region):
     """그 지역 최신값, 1년 전 값, 같은 시점 기준 수준 순위(높은 순)."""
     index = _latest(metric["series"].get(region) or [])
@@ -179,10 +207,13 @@ def _level_stats(metric, region):
 
 
 def load_policy(region: str) -> dict:
-    """그 지역의 정책 맥락: 규제지역 상태와 최근 대책. 팀이 공식 발표를 읽고 정리한 정책 원장과 규제지역 이력에서 읽는다."""
+    """그 지역의 정책 맥락: 규제지역 상태와 최근 대책. 팀이 공식 발표를 읽고 정리한 정책 원장과 규제지역 이력에서 읽는다.
+    전국은 규제지역 상태 없이 가장 최근 대책만 본다."""
     def read():
         ledger = policy_context.content("policy-ledger")
-        return {**policy_context.region_policy(region, policy_context.content("zones"), ledger), "as_of": (ledger or {}).get("as_of", "")}
+        context = (policy_context.national_policy(ledger) if region == NATION
+                   else policy_context.region_policy(region, policy_context.content("zones"), ledger))
+        return {**context, "as_of": (ledger or {}).get("as_of", "")}
     return cache.get_or_set(f"ai:policy:{region}", POLICY_TTL, read)
 
 
@@ -217,12 +248,22 @@ def policy_facts(region: str, context: dict) -> tuple[list[dict], list[dict]]:
 
 def region_facts(region: str, months: int, metrics: dict[str, dict] | None = None, policy: dict | None = None, *, focus: str = "rent") -> dict:
     """표·머리 숫자·문장의 근거가 되는 사실 목록을 만든다. 화면과 LLM 이 같은 값을 쓴다."""
-    if region not in SIDO:
-        raise ValueError("17개 시도 이름이 아닙니다.")
+    if region not in REGIONS:
+        raise ValueError("17개 시도 이름이나 '전국'이 아닙니다.")
     if months not in WINDOWS:
         raise ValueError("기간은 " + "·".join(str(window) for window in WINDOWS) + "개월 중 하나입니다.")
     metrics = load_metrics() if metrics is None else metrics
     rows, facts, used = [], [], []
+    nation = region == NATION
+
+    def index_metric(var):
+        return metrics.get(f"{var}@nation" if nation else var)
+
+    def change_stats(var, back):
+        if nation:
+            return _nation_change(metrics.get(f"{var}@nation"), metrics.get(var), back)
+        metric = metrics.get(var)
+        return _change_stats(metric, region, back) if metric else None
 
     def fact(fact_id, text, signed=(), compare=None):
         facts.append({"id": fact_id, "text": text, "signed": [list(pair) for pair in signed], "compare": compare})
@@ -232,24 +273,30 @@ def region_facts(region: str, months: int, metrics: dict[str, dict] | None = Non
     selected, var, _, label = indexes[0]
     if selected != focus:
         raise ValueError("동향 지표는 월세·전세·매매 중 하나입니다.")
-    metric = metrics.get(var)
-    stats = _change_stats(metric, region, months) if metric else None
+    stats = change_stats(var, months)
     if not stats or stats["change"] is None:
         raise NoData(f"{region}의 {label} 자료가 없습니다.")
     period = stats["period"]
-    change, average = _signed(stats["change"]), _signed(stats["average"])
+    change = _signed(stats["change"])
+    average = _signed(stats["average"]) if stats.get("average") is not None else None
     headline = {"word": trend_word(stats["change"], months), "now": f"{stats['now']:.1f}", "change": change + "%", "direction": _sign(change),
-                "monthly": _signed(stats["change"] / months, 2) + "%", "rank": stats["rank"], "of": stats["of"], "average": average + "%"}
+                "monthly": _signed(stats["change"] / months, 2) + "%", "rank": stats["rank"], "of": stats.get("of", 0),
+                "average": average + "%" if average else "—", "up": stats.get("up"), "down": stats.get("down")}
     fact("F1", f"{region}의 {label}는 {_ym(period)} 기준 {stats['now']:.1f}입니다.")
-    fact("F2", f"{label}의 최근 {months}개월 변화율은 {change}%이고, {stats['of']}개 시도 가운데 {stats['rank']}위입니다. "
-               f"{stats['of']}개 시도 평균은 {average}%입니다.",
-         signed=[(change.lstrip("+-"), _sign(change)), (average.lstrip("+-"), _sign(average))])
+    if nation:
+        # 전국은 순위가 없다. 같은 기간 17개 시도 평균만 나란히 둔다
+        fact("F2", f"{label}의 최근 {months}개월 변화율은 {change}%입니다." + (f" 같은 기간 {stats['of']}개 시도 평균은 {average}%입니다." if average else ""),
+             signed=[(change.lstrip("+-"), _sign(change))] + ([(average.lstrip("+-"), _sign(average))] if average else []))
+    else:
+        fact("F2", f"{label}의 최근 {months}개월 변화율은 {change}%이고, {stats['of']}개 시도 가운데 {stats['rank']}위입니다. "
+                   f"{stats['of']}개 시도 평균은 {average}%입니다.",
+             signed=[(change.lstrip("+-"), _sign(change)), (average.lstrip("+-"), _sign(average))])
 
     for number, (key, var, name, label) in enumerate(indexes):
-        metric = metrics.get(var)
+        metric = index_metric(var)
         if not metric:
             continue
-        year = _change_stats(metric, region, 12)
+        year = change_stats(var, 12)
         if not year:
             continue
         used.append(metric)
@@ -258,17 +305,17 @@ def region_facts(region: str, months: int, metrics: dict[str, dict] | None = Non
                      "change": yoy + "%" if yoy else "—", "rank": year.get("rank"), "of": year.get("of")})
         if key == focus:
             if yoy:
-                fact("F3", f"{label}의 1년 전 대비 변화율은 {yoy}%이고, {year['of']}개 시도 가운데 {year['rank']}위입니다.",
-                     signed=[(yoy.lstrip("+-"), _sign(yoy))])
+                rank = "" if nation else f"이고, {year['of']}개 시도 가운데 {year['rank']}위"
+                fact("F3", f"{label}의 1년 전 대비 변화율은 {yoy}%{rank}입니다.", signed=[(yoy.lstrip("+-"), _sign(yoy))])
             continue
-        window = _change_stats(metric, region, months)
+        window = change_stats(var, months)
         if window and window["change"] is not None:
             moved = _signed(window["change"])
             fact(f"F{3 + number}", f"{label}의 최근 {months}개월 변화율은 {moved}%입니다 ({_ym(window['period'])} 기준).",
                  signed=[(moved.lstrip("+-"), _sign(moved))])
 
     for number, (key, var, name, label, digits, unit, diff_unit) in enumerate(LEVELS):
-        metric = metrics.get(var)
+        metric = None if nation else metrics.get(var)   # 수급·전세가율·전환율은 시도 계열만 있다
         stats = _level_stats(metric, region) if metric else None
         if not stats:
             continue
@@ -283,7 +330,7 @@ def region_facts(region: str, months: int, metrics: dict[str, dict] | None = Non
                  compare=[now, before, (float(now) > float(before)) - (float(now) < float(before))])
 
     key, var, name, label = UNSOLD
-    metric = metrics.get(var)
+    metric = None if nation else metrics.get(var)
     stats = _level_stats(metric, region) if metric else None
     if stats:
         used.append(metric)
@@ -297,9 +344,11 @@ def region_facts(region: str, months: int, metrics: dict[str, dict] | None = Non
     context = load_policy(region) if policy is None else policy
     policy_items, policies = policy_facts(region, context)
     facts.extend(policy_items)
-    notes = ["월세·전세·매매의 변화는 1년 전 대비 변화율, 순위는 그 변화율이 높은 순입니다.",
-             "수급·전세가율·전월세전환율·미분양의 변화는 1년 전 값과의 차이, 순위는 현재 값이 높은 순입니다.",
-             "지표마다 최신 공표 월이 달라 기준 월을 함께 적었습니다."]
+    notes = (["전국은 한국부동산원이 공표한 전국 지수입니다. 시도 순위 대신 같은 기간 17개 시도 평균을 함께 적었습니다.",
+              "월세·전세·매매의 변화는 1년 전 대비 변화율입니다. 수급·전세가율·전월세전환율·미분양은 시도별로만 봅니다."] if nation else
+             ["월세·전세·매매의 변화는 1년 전 대비 변화율, 순위는 그 변화율이 높은 순입니다.",
+              "수급·전세가율·전월세전환율·미분양의 변화는 1년 전 값과의 차이, 순위는 현재 값이 높은 순입니다."])
+    notes.append("지표마다 최신 공표 월이 달라 기준 월을 함께 적었습니다.")
     if policy_items:
         as_of = f"({_ymd(context['as_of'])} 기준)" if context.get("as_of") else ""
         notes.append(f"정책 사실(P)은 팀이 공식 발표를 읽고 정리한 정책 원장{as_of}과 규제지역 이력에서 가져옵니다. 대책이 가격에 미친 영향은 다루지 않습니다.")
@@ -483,8 +532,9 @@ SYSTEM = (
 def _prompt(facts: dict) -> list[dict]:
     lines = "\n".join(f"[{item['id']}] {item['text']}" for item in facts["facts"])
     ids = {item["id"] for item in facts["facts"]}
+    compare = "17개 시도 평균과의 비교" if facts["region"] == NATION else "시도 순위와 평균"
     wanted = [
-        f"{INDEX_LABELS[facts.get('focus', 'rent')]}의 수준과 최근 변화율, 시도 순위와 평균 (F1, F2)",
+        f"{INDEX_LABELS[facts.get('focus', 'rent')]}의 수준과 최근 변화율, {compare} (F1, F2)",
         "다른 가격지수의 같은 기간 변화율 (F4·F5 중 제공된 사실)",
         "나머지 통계 사실(번호가 F로 시작) 가운데 1년 전과 차이가 큰 것 한두 가지. 1년 전보다 높아졌는지 낮아졌는지(늘었는지 줄었는지)를 분명히 쓴다",
     ]
@@ -511,8 +561,11 @@ def rule_sentences(facts: dict) -> list[dict]:
     result = [
         {"text": f"{facts['region']}의 {label}는 {_ym(facts['period'])} 기준 {head['now']}이고, 최근 {months}개월 동안 {head['change']} 움직였습니다.",
          "facts": ["F1", "F2"]},
-        {"text": f"이 변화율은 {head['of']}개 시도 가운데 {head['rank']}위이고, {head['of']}개 시도 평균은 {head['average']}입니다.", "facts": ["F2"]},
     ]
+    if head.get("rank") is not None:
+        result.append({"text": f"이 변화율은 {head['of']}개 시도 가운데 {head['rank']}위이고, {head['of']}개 시도 평균은 {head['average']}입니다.", "facts": ["F2"]})
+    elif head.get("average") not in (None, "—"):
+        result.append({"text": f"같은 기간 {head['of']}개 시도 평균은 {head['average']}입니다.", "facts": ["F2"]})
     others = [by_id[fact_id]["text"] for fact_id in ("F4", "F5") if fact_id in by_id]
     if others:
         result.append({"text": " ".join(others), "facts": [fact_id for fact_id in ("F4", "F5") if fact_id in by_id]})

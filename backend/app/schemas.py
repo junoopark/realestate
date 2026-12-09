@@ -125,9 +125,11 @@ class RegionHeadlineOut(BaseModel):
     change: str = Field(description="최근 N개월 변화율 (예: '+2.1%')")
     direction: int = Field(description="변화율의 부호: 1 · 0 · -1")
     monthly: str = Field(description="월평균 변화율")
-    rank: int
-    of: int = Field(description="순위를 매긴 시도 수")
+    rank: int | None = Field(default=None, description="17개 시도 가운데 순위. 전국은 없다")
+    of: int = Field(description="순위를 매긴(전국은 평균을 낸) 시도 수")
     average: str = Field(description="시도 평균 변화율")
+    up: int | None = Field(default=None, description="전국만: 같은 기간 변화율이 플러스인 시도 수")
+    down: int | None = Field(default=None, description="전국만: 같은 기간 변화율이 마이너스인 시도 수")
 
 
 class RegionRowOut(BaseModel):

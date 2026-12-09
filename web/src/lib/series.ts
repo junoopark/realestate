@@ -133,6 +133,8 @@ export function metricsFor(bundle: Bundle, varId: string, mode: 'sido' | 'gu') {
   const prefer: Scope[] = mode === 'gu' ? ['gu', 'seoul', 'nation'] : ['sido', 'nation']
   const fallback: Scope[] = mode === 'gu' ? ['sido'] : ['seoul', 'gu']
   let list = all.filter((metric) => prefer.includes(metric.scope))
+  // 시도 계열이 있는 변수(가격지수)에 따로 수집한 전국 계열이 붙어 와도, 시도 보기에는 시도 계열만 쓴다
+  if (mode === 'sido' && list.some((metric) => metric.scope === 'sido')) list = list.filter((metric) => metric.scope === 'sido')
   let substituted = false
   if (!list.length) {
     list = all.filter((metric) => fallback.includes(metric.scope))
