@@ -464,3 +464,28 @@ def test_nation_endpoint_and_missing_nation_series(monkeypatch):
     cache.clear("ai:")
     with TestClient(app) as client:
         assert client.get("/ai/region/facts", params={"region": "전국", "months": 3}).status_code == 404
+
+
+
+REAL_FETCH = rb.fetch_metrics  # isolated 픽스처가 테스트마다 막기 전에 잡아 둔다
+
+
+def test_nation_bundle_failure_does_not_break_sido(monkeypatch):
+    """전국 가격지수를 받지 못해도 17개 시도 지표는 그대로 쓴다 (따로 묻는다)."""
+    import requests
+    calls = []
+
+    def bundle(base, vars, timeout):
+        calls.append(list(vars))
+        if vars == rb.NATION_SPECS:
+            raise requests.Timeout("R-ONE slow")
+        return list(metrics().values())
+
+    monkeypatch.setattr(rb, "_bundle", bundle)
+    got = REAL_FETCH()
+    assert calls == [rb.VARS, rb.NATION_SPECS]
+    assert "V001" in got and not any(key.endswith("@nation") for key in got)
+
+    monkeypatch.setattr(rb, "_bundle", lambda base, vars, timeout: (_ for _ in ()).throw(requests.Timeout("down")))
+    with pytest.raises(rb.UpstreamError):
+        REAL_FETCH()
