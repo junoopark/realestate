@@ -283,3 +283,30 @@ def test_endpoints_fall_back_to_reviewed_files_when_storage_fails(local_database
         monkeypatch.setattr(qualitative, "read_seed", lambda key: None)
         assert client.get("/policies/ledger").status_code == 503
         assert client.get("/zones").status_code == 503
+
+
+def test_policy_responses_are_cached_only_when_storage_answers(local_database, monkeypatch):
+    """정책 목록·연표는 정상 응답만 CDN 에 보관한다. 저장소 대신 검토 파일로 답한 응답은 보관하지 않는다."""
+    from app.main import app
+    from app.routers import qualitative
+    from app.services import http_cache
+
+    with TestClient(app) as client:
+        for path in ("/policies", "/policies/history"):
+            response = client.get(path)
+            assert response.status_code == 200 and response.json()["storage"]["available"] is True
+            assert response.headers["cache-control"] == http_cache.BROWSER
+            assert response.headers["cdn-cache-control"] == http_cache.CDN
+
+        # 저장소는 답했지만 자동 요약을 합치지 못하면 검토 자료만 보이므로 보관하지 않는다
+        monkeypatch.setattr(qualitative, "merge_briefs", lambda content: (_ for _ in ()).throw(RuntimeError("db")))
+        response = client.get("/policies")
+        assert response.json()["storage"]["available"] is False
+        assert response.headers["cdn-cache-control"] == "no-store"
+
+        monkeypatch.setattr(qualitative, "get_content", lambda *args: (_ for _ in ()).throw(RuntimeError("db")))
+        for path in ("/policies", "/policies/history"):
+            response = client.get(path)
+            assert response.status_code == 200 and response.json()["storage"]["available"] is False
+            assert response.headers["cache-control"] == "no-store"
+            assert response.headers["cdn-cache-control"] == "no-store"

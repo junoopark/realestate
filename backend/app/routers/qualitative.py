@@ -31,13 +31,16 @@ def knowledge():
 
 
 @router.get("/policies")
-def policies():
+def policies(response: Response):
     content, available = content_response("policies")
     if available:
         try:
             content = merge_briefs(content)
         except Exception:
             available = False
+    # 누구에게나 같은 응답이라 CDN 에 보관한다 (정책 수집은 6시간마다라 10분 보관으로 충분히 새롭다).
+    # 저장소에 닿지 못해 검토 자료만으로 답한 응답은 보관하지 않는다: 저장소가 돌아오면 자동 요약이 바로 다시 보여야 한다.
+    (http_cache.shared if available else http_cache.private)(response)
     return {**content, "storage": storage_info(available), "sync": {
         "mode": "reviewed_and_automatic" if available else "reviewed_snapshot",
         "verified_at": content.get("verified_at"),
@@ -54,8 +57,9 @@ def monitor(limit: int = Query(default=100, ge=1, le=300)):
 
 
 @router.get("/policies/history")
-def history():
+def history(response: Response):
     content, available = content_response("policy-history")
+    (http_cache.shared if available else http_cache.private)(response)   # 검토한 연표. 파일로 대신 답한 응답은 보관하지 않는다
     return {
         **content,
         "storage": storage_info(available),
