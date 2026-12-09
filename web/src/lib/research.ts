@@ -10,7 +10,9 @@ export type ResearchH = (typeof RESEARCH_HORIZONS)[number]
 export const ALERT_LABEL: Record<ResearchAlert, readonly [string, string]> = { up: ['▲ 급등 경보', 'chip-tight'], mid: ['보통', 'chip-plain'], down: ['▼ 급락 경보', 'chip-ease'] }
 export const alertMark = (alert: ResearchAlert | null | undefined) => (alert === 'up' ? ' ▲' : alert === 'down' ? ' ▼' : '')
 
-export const regionOf = (data: ResearchForecast | null | undefined, name: string) => data?.regions.find((item) => item.region === name) ?? null
+/** 시도 하나의 예측. '전국'은 17개 시도 예측의 가중합(nation, 그런 실행에만 있다) */
+export const regionOf = (data: ResearchForecast | null | undefined, name: string): ResearchRegion | null =>
+  (name === '전국' ? data?.nation : data?.regions.find((item) => item.region === name)) ?? null
 export const horizonOf = (region: ResearchRegion | null | undefined, h: number): ResearchHorizon | undefined => region?.horizons.find((item) => item.h === h)
 /** 숫자를 공개한 기간만 (지역·기간마다 공개 여부가 다르다. 예: 세종은 6개월만 보류). */
 export const publishedOf = (region: ResearchRegion | null | undefined) =>

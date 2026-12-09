@@ -282,6 +282,8 @@ export type ResearchForecast = {
   carried_features: { feature: string; months: number }[]
   missing_features?: string[]
   regions: ResearchRegion[]
+  /** 전국: 17개 시도 예측 변화율의 가중합. 급등·급락 확률은 없다. 전국 지수가 없던 실행에는 없다 */
+  nation?: ResearchRegion & { weights?: Record<string, number>; weights_period?: string | null }
   /** 예측 기간('3' · '6')별 요약 */
   summary: Record<string, ResearchSummary>
   notes: string[]

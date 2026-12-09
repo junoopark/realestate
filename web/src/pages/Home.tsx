@@ -311,14 +311,21 @@ function alertCounts(research: ResearchForecast | null) {
   }
 }
 
-/** 전국을 고른 때의 전망 문장: 연구 모형은 17개 시도별로 예측하므로 전국 예측값은 없고, 시도별 경보 현황만 옮긴다. */
-function nationOutlookSentences(research: ResearchForecast): string[] {
+/**
+ * 전국을 고른 때의 전망 문장. 전국 예측(nation)은 17개 시도 예측을 전국 지수 가중치로 합친 값이라 확률이 없다:
+ * 확률 문장 대신 합친 방법과 시도별 경보 현황을 쓴다. 전국 예측이 없는 실행이면 경보 현황만.
+ */
+function nationOutlookSentences(research: ResearchForecast, item: ResearchRegion | null): string[] {
   const counts = alertCounts(research)
-  if (!counts) return []
   const part = (label: string, names: string[]) => (names.length ? `${label} ${names.length}곳(${names.join('·')})` : `${label} 없음`)
+  const alerts = counts ? `예측을 공개한 ${counts.of}개 시도의 향후 6개월: ${part('급등 경보', counts.up)}, ${part('급락 경보', counts.down)}.` : null
+  if (!item) return ['전망은 17개 시도별 연구 모형의 예측이라 전국 예측값은 따로 내지 않습니다.', ...(alerts ? [alerts] : [])]
+  const top = Object.entries(research.nation?.weights ?? {}).sort((a, b) => b[1] - a[1]).slice(0, 2)
+    .map(([name, weight]) => `${name} ${Math.round(weight * 100)}%`).join('·')
   return [
-    '전망은 17개 시도별 연구 모형의 예측이라 전국 예측값은 따로 내지 않습니다.',
-    `예측을 공개한 ${counts.of}개 시도의 향후 6개월: ${part('급등 경보', counts.up)}, ${part('급락 경보', counts.down)}.`,
+    outlookSentences(item, research, NATION)[0],
+    `전국 예측은 17개 시도 예측을 전국 지수의 시도 가중치${top ? `(${top} 등)` : ''}로 합친 값이며, 급등·급락 확률은 시도별로만 냅니다.`,
+    ...(alerts ? [alerts] : []),
   ]
 }
 
@@ -465,8 +472,8 @@ function Outlook({ series, research }: { series: Loaded<Bundle>; research: Loade
               </div>
               {rent ? <div className="ol-verdict">
                 <p className="ol-vlabel">전망 · 향후 6개월</p>
-                {nation ? (
-                  // 연구 모형은 17개 시도별로 예측한다. 전국은 예측값 대신 시도별 경보 현황을 보여 준다
+                {nation && !item ? (
+                  // 전국 예측(시도 예측의 가중합)이 없는 실행: 예측값 대신 시도별 경보 현황을 보여 준다
                   alerts ? <>
                     <p className="ol-vmain tone-flat"><strong>시도별 예측</strong></p>
                     <p className="ol-vsub">급등 경보 {alerts.up.length}곳 · 급락 경보 {alerts.down.length}곳 (향후 6개월, {alerts.of}개 시도)</p>
@@ -500,7 +507,7 @@ function Outlook({ series, research }: { series: Loaded<Bundle>; research: Loade
               {rent && (
                 <>
                   <h4>향후 6개월 전망</h4>
-                  {research.data && nation ? nationOutlookSentences(research.data).map((sentence) => <p key={sentence}>{sentence}</p>)
+                  {research.data && nation ? nationOutlookSentences(research.data, item).map((sentence) => <p key={sentence}>{sentence}</p>)
                     : research.data && item ? outlookSentences(item, research.data, region).map((sentence) => <p key={sentence}>{sentence}</p>)
                     : research.status === 'empty' ? <p className="note">예측 결과가 아직 없습니다.</p>
                       : research.status === 'error' ? <p className="note">{research.message} <button type="button" className="text-button" onClick={research.reload}>다시 시도</button></p>

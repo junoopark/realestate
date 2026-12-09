@@ -205,3 +205,37 @@ def test_fixed_rounds_like_the_web_page(value, digits, expected):
 
 def test_signed_matches_the_web_signed():
     assert [signed(value) for value in (2.25, 3.5, -0.45, -0.04, 0.01)] == ["+2.3", "+3.5", "-0.5", "0.0", "0.0"]
+
+
+def with_nation(body, **patch):
+    entries = copy.deepcopy(body["result"]["regions"][0]["horizons"])
+    for entry in entries:
+        entry.update(p_up=None, p_down=None, alert=None)
+    body["result"]["nation"] = {"region": "전국", "now": 101.9, "horizons": entries, "weights": {"경기": 0.27, "서울": 0.15},
+                                "weights_period": "2021-09~2026-09", **patch}
+    return body
+
+
+def test_nation_entry_is_kept_and_checked(client):
+    saved = upload(client, with_nation(make_run()))
+    assert saved.status_code == 201, saved.text
+    data = client.get("/ai/forecast/research").json()
+    assert data["nation"]["region"] == "전국" and data["nation"]["weights"]["경기"] == 0.27
+    assert data["nation"]["horizons"][0]["alert"] is None and len(data["regions"]) == 17
+    # 지역 하나를 고른 응답에도 전국은 그대로 따라온다 (홈이 시도·전국을 한 번에 받는다)
+    assert client.get("/ai/forecast/research", params={"region": "서울"}).json()["nation"]["now"] == 101.9
+
+
+@pytest.mark.parametrize("patch, words", [
+    ({"region": "수도권"}, "nation.region"),
+    ({"weights": {"수도권": 1.0}}, "nation.weights"),
+    ({"horizons": []}, "예측 기간"),
+])
+def test_rejects_broken_nation_entry(client, patch, words):
+    got = upload(client, with_nation(make_run(), **patch))
+    assert got.status_code == 422 and words in got.text, got.text
+
+
+def test_run_without_nation_has_no_nation_key(client):
+    assert upload(client, make_run()).status_code == 201
+    assert "nation" not in client.get("/ai/forecast/research").json()
