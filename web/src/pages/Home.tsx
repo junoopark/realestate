@@ -432,10 +432,13 @@ function Outlook({ series, research }: { series: Loaded<Bundle>; research: Loade
 
       <article className="ol-card" aria-busy={facts.status === 'loading' || facts.refreshing}>
         <header className="ol-head">
-          <h3 className="ol-title">{region} {price.name} · 최근 {months}개월 {rent ? '동향 및 전망' : '동향'}</h3>
+          <h3 className="ol-title">{region} {price.name} · {rent ? '동향 및 전망' : '동향'}</h3>
           {data && <span className="ol-asof">{periodLabel(data.period, true)} 기준</span>}
-          {/* 지역·기간은 동향(최근 N개월)을 고르는 설정이라 제목 바로 아래에 둔다. 예측은 3·6개월 고정 */}
+          {/* 지역 → 거래 유형: 카드 전체에 걸리는 설정이라 제목 줄 오른쪽. 동향 기간은 '동향' 문단 제목 옆(예측은 3·6개월 고정이라 동향에만 걸린다) */}
           <div className="ol-tools sec-tools" role="toolbar" aria-label="동향 보기 설정">
+            <label className="seg-group"><span className="seg-label">지역</span>
+              <select value={region} onChange={(event) => chooseRegion(event.target.value)}>{OVERVIEW_REGIONS.map((name) => <option key={name}>{name}</option>)}</select>
+            </label>
             <div className="seg-group" role="group" aria-label="거래 유형">
               <span className="seg-label">거래 유형</span>
               <div className="seg">
@@ -443,15 +446,6 @@ function Outlook({ series, research }: { series: Loaded<Bundle>; research: Loade
                   setPrice(entry)
                   if (entry.key !== 'rent' && view === 'prob') setView('mom')
                 }}>{entry.name}</button>)}
-              </div>
-            </div>
-            <label className="seg-group"><span className="seg-label">지역</span>
-              <select value={region} onChange={(event) => chooseRegion(event.target.value)}>{OVERVIEW_REGIONS.map((name) => <option key={name}>{name}</option>)}</select>
-            </label>
-            <div className="seg-group" role="group" aria-label="동향을 볼 기간">
-              <span className="seg-label">동향 기간</span>
-              <div className="seg">
-                {WINDOWS.map((value) => <button key={value} type="button" aria-pressed={value === months} onClick={() => setMonths(value)}>{value}개월</button>)}
               </div>
             </div>
           </div>
@@ -497,7 +491,12 @@ function Outlook({ series, research }: { series: Loaded<Bundle>; research: Loade
             </div>
 
             <div className="ol-text">
-              <h4>동향</h4>
+              <div className="ol-subhead">
+                <h4>동향</h4>
+                <div className="seg seg-sm" role="group" aria-label="동향을 볼 기간">
+                  {WINDOWS.map((value) => <button key={value} type="button" aria-pressed={value === months} onClick={() => setMonths(value)}>{value}개월</button>)}
+                </div>
+              </div>
               {written ? <BriefText brief={written} facts={data} />
                 : brief.status === 'error' || brief.status === 'empty'
                   ? <p className="note">{brief.message ?? '문장을 받지 못했습니다.'} 숫자는 오른쪽 ‘근거 지표’에서 볼 수 있습니다. <button type="button" className="text-button" onClick={brief.reload}>다시 시도</button></p>
