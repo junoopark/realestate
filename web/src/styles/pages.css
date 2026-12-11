@@ -28,6 +28,9 @@
 .sec-tools .seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
 .sec-tools .seg button { min-height: 32px; padding: 0 11px; }
 .sec-tools select { min-height: 36px; }
+/* Overview 지역 선택 · 거래 유형: 작게, 같은 글씨·같은 높이(32px). 거래 유형 묶음 = 버튼 26 + 안쪽 여백 2×2 + 테두리 1×2 */
+.ol-tools select { font-size: 13px; color: var(--ink-2); height: 32px; min-height: 32px; padding: 0 6px; border-radius: 8px; }
+.ol-tools .seg button { min-height: 26px; padding: 0 10px; }
 .rule { border: 0; border-top: 1px solid var(--line-strong); margin: 40px 0; }
 .more { font-size: 13px; font-weight: 700; text-decoration: none; white-space: nowrap; }
 .more:hover { text-decoration: underline; }
@@ -64,8 +67,9 @@ input.ask-input:focus-visible { outline: none; }   /* 포커스 테두리는 폼
 .ol-card[aria-busy='true'] .ol-verdicts, .ol-card[aria-busy='true'] .ol-evidence { opacity: 0.5; transition: opacity 0.15s; }
 .ol-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 14px 22px; border-bottom: 1px solid var(--line); }
 .ol-title { font-family: var(--serif); font-size: 18px; font-weight: 700; line-height: 1.4; letter-spacing: -0.01em; color: var(--title); }
-.ol-asof { margin-left: auto; font-size: 13px; color: var(--muted); }
-.ol-head .ol-tools { flex-basis: 100%; margin-left: 0; justify-content: flex-start; }
+/* 기준 달은 제목 바로 뒤에 작게, 지역·거래 유형은 같은 줄 오른쪽 끝(카드 전체에 걸리는 설정). 폭이 모자라면 제목 아래로 내려간다 */
+.ol-asof { font-size: 13px; color: var(--muted); }
+.ol-head .ol-tools { margin-left: auto; justify-content: flex-end; }
 .ol-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); }
 .ol-left { padding: 20px 24px 22px; min-width: 0; }
 .ol-right { padding: 20px 24px 22px; border-left: 1px solid var(--line); min-width: 0; }
@@ -81,6 +85,11 @@ input.ask-input:focus-visible { outline: none; }   /* 포커스 테두리는 폼
 .tone-flat strong { color: var(--ink-3); }
 .ol-text h4 { margin: 18px 0 6px; font-family: var(--serif); font-size: 16px; font-weight: 700; line-height: 1.4; letter-spacing: -0.01em; color: var(--title); }
 .ol-text h4:first-child { margin-top: 0; }
+/* '동향' 제목 옆의 작은 기간 선택 */
+.ol-subhead { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin: 0 0 6px; }
+.ol-subhead h4 { margin: 0; }
+.seg.seg-sm { border-radius: 7px; padding: 1px; }
+.seg.seg-sm button { font-size: 12px; min-height: 24px; padding: 0 8px; border-radius: 6px; }
 .ol-text p { margin: 0 0 6px; font-size: 14.5px; line-height: 1.65; color: var(--ink); }
 .ol-text p.note { font-size: 12px; color: var(--muted); }
 .ol-text .state { padding: 6px 0 10px; }
@@ -138,13 +147,14 @@ input.ask-input:focus-visible { outline: none; }   /* 포커스 테두리는 폼
   .ol-grid { grid-template-columns: minmax(0, 1fr); }
   .ol-right { border-left: 0; border-top: 1px solid var(--line); }
   .sec-tools { margin-left: 0; width: 100%; }
+  .ol-head .ol-tools { justify-content: flex-start; }
 }
 @media (max-width: 640px) {
   .home { padding-top: 20px; }
   .ask-bar { margin-top: 0; }
   .ask-wrap, .ask-panel { width: 100%; }
   .ol-head { padding: 12px 16px; }
-  /* 좁은 화면: 지역·동향 기간을 한 줄씩 두고 이름표 너비를 맞춘다. 기간 버튼 5개가 가로 스크롤 없이 한 줄에 들어가게 나눠 쓴다 */
+  /* 좁은 화면: 지역·거래 유형을 한 줄씩 두고 이름표 너비를 맞춘다. 버튼은 가로 스크롤 없이 한 줄에 들어가게 나눠 쓴다 */
   .ol-head .ol-tools { flex-direction: column; align-items: stretch; gap: 8px; }
   .ol-tools .seg-label { min-width: 4.6em; }
   .ol-tools .seg { flex: 1; display: flex; overflow: visible; }
