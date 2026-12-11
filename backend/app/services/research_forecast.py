@@ -90,6 +90,8 @@ def check(body: ResearchRunIn) -> None:
                 raise Rejected(422, f"{x.region} {e.h}개월: 공개 지역인데 변화율이 없습니다.")
     if sorted(r.summary) != sorted(str(h) for h in horizons):
         raise Rejected(422, "summary 의 기간이 horizons 와 다릅니다.")
+    if r.drivers is not None:
+        check_drivers(r.drivers, horizons)
 
     counts, seen = {h: 0 for h in horizons}, set()
     for row in body.backtests:
@@ -108,6 +110,25 @@ def check(body: ResearchRunIn) -> None:
         n = r.summary[str(h)].backtest.n
         if counts[h] != n:
             raise Rejected(422, f"{h}개월 백테스트가 {counts[h]}줄인데 요약(summary.{h}.backtest.n)은 {n}칸입니다.")
+
+
+def check_drivers(drivers, horizons: list[int]) -> None:
+    """동인별 기여: 17개 시도(와 전국)가 다 있고, 기간 · 동인 · 줄 길이가 맞는지."""
+    groups = [g.id for g in drivers.groups]
+    if len(set(groups)) != len(groups) or not groups:
+        raise Rejected(422, "drivers.groups 의 동인 id 가 비었거나 겹칩니다.")
+    if not set(SIDO) <= set(drivers.regions) <= {*SIDO, "전국"}:
+        raise Rejected(422, "drivers.regions 에 17개 시도(와 전국)만 한 번씩 있어야 합니다.")
+    for region, blocks in drivers.regions.items():
+        if sorted(blocks) != sorted(str(h) for h in horizons):
+            raise Rejected(422, f"drivers {region}: 예측 기간이 horizons 와 다릅니다.")
+        for h, block in blocks.items():
+            p = block.past
+            n = len(p.t)
+            if any(len(x) != n for x in (p.target, p.y, p.pred, p.base, p.residual, *p.c.values())) or sorted(p.c) != sorted(groups):
+                raise Rejected(422, f"drivers {region} {h}개월: 과거 분해의 길이나 동인이 맞지 않습니다.")
+            if block.forecast is not None and sorted(block.forecast.c) != sorted(groups):
+                raise Rejected(422, f"drivers {region} {h}개월: 전망 분해의 동인이 맞지 않습니다.")
 
 
 def save(body: ResearchRunIn, *, force: bool = False) -> dict:
@@ -177,6 +198,17 @@ def _load_active() -> dict:
 def active_result() -> dict:
     """active 실행의 결과 JSON. 없으면 NoRun."""
     return cache.get_or_set(CACHE_PREFIX + "active", CACHE_TTL_SECONDS, _load_active)["payload"]
+
+
+def drivers(region: str) -> dict | None:
+    """active 실행의 한 지역 동인별 기여. 실행이 없으면 NoRun, 동인 분해가 없는 실행(옛 판)이면 None."""
+    result = active_result()
+    block = (result.get("drivers") or {}).get("regions", {}).get(region)
+    if block is None:
+        return None
+    d = result["drivers"]
+    return {"decision_month": result["decision_month"], "base_period": result["base_period"], "model_version": result["model_version"],
+            "method": d["method"], "groups": d["groups"], "region": region, "horizons": block}
 
 
 def meta() -> dict:

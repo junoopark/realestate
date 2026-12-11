@@ -507,3 +507,33 @@ input.ask-input:focus-visible { outline: none; }   /* 포커스 테두리는 폼
 .prob-fill.prob-down { background: var(--div-n4); }
 .prob-mark { position: absolute; top: -2px; bottom: -2px; left: 50%; border-left: 1px dashed var(--ink); opacity: 0.6; }
 .prob-value { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; color: var(--ink); }
+
+/* 부동산 가격 동인 (KHMI Insight 아래 줄) */
+/* KHMI Insight 줄: 왼쪽 넓게 동인, 오른쪽 정책 기조 */
+.home-row.insight-row { grid-template-columns: minmax(0, 2.2fr) minmax(0, 0.8fr); }
+.drv-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 4px; }
+.drv-head .col-title { margin: 0; }
+.drv-tools { margin-left: auto; display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.drv-grid { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 16px 28px; margin-top: 10px; }
+.drv-more { grid-column: 1 / -1; }
+.drv-lead { font-size: 13.5px; line-height: 1.6; color: var(--ink-2); margin: 8px 0 10px; }
+.drv-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
+.drv-list li { display: grid; grid-template-columns: 128px minmax(0, 1fr) 56px; align-items: center; gap: 8px; padding: 3px 0; }
+.drv-list .drv-name { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.drv-list .v { text-align: right; font-variant-numeric: tabular-nums; }
+.drv-list .is-base { border-bottom: 1px dashed var(--line); padding-bottom: 6px; margin-bottom: 2px; }
+.drv-list .is-total { border-top: 1px solid var(--line-strong); padding-top: 7px; margin-top: 3px; font-weight: 700; }
+.drv-list .is-total .drv-name { color: var(--title); }
+.drv-bar { position: relative; height: 10px; }
+.drv-bar i { position: absolute; top: 0; bottom: 0; border-radius: 3px; box-sizing: border-box; }
+.drv-bar b { position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--axis); }
+.drv-chart .chart-plot { position: relative; }
+.drv-tip { max-width: 240px; }
+@media (max-width: 1020px) {
+  .drv-grid { grid-template-columns: minmax(0, 1fr); }
+  .home-row.insight-row { grid-template-columns: minmax(0, 1fr); }
+  .drv-tools { margin-left: 0; }
+}
+@media (max-width: 640px) {
+  .drv-list li { grid-template-columns: 108px minmax(0, 1fr) 52px; }
+}

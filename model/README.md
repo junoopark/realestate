@@ -47,6 +47,7 @@ python -m model.upload model-output --api https://API                           
 | `transforms.py` | 변환 규칙(연구 `variable_card.candidates`, `model_sheet._stepfill_monthly` 중 10차에 쓰인 것) |
 | `inputs.py` | 입력표 만들기. `python -m model.inputs [번들] --out 입력표.csv` |
 | `rolling.py` | 학습: 결정월마다 정답이 확정된 직전 4년으로 AR·RF·ET·XGB 를 다시 맞추고 E1·E2 를 낸다(연구 `rolling_models.py`) |
+| `drivers.py` | 동인별 기여도: E2 변화율 예측을 TreeSHAP(정확한 Shapley 값)으로 6개 동인 · 자기 추세 · 지역 특성으로 나눈다. 과거(백테스트 결정월마다)와 최신 예측, 전국(시도 기여의 가중합). 결과 JSON 의 `drivers` 칸 → `GET /ai/forecast/research/drivers` → 홈 KHMI Insight '부동산 가격 동인' |
 | `predict.py` | 백테스트 요약, 공개 규칙, 80% 범위, 경보, 최근값 채우기 → 결과 JSON(연구 `predict_latest.py`) |
 | `run.py` | 실행 진입점: 번들 → 입력표 → (`--api`: 지문이 같으면 건너뜀) → 예측 → 결과 파일 → (`--api`: 올리기) |
 | `upload.py` | 결과 폴더를 `POST /ai/forecast/research/runs` 로 올린다(5xx·연결 오류는 다시 시도, 4xx 는 바로 실패) |

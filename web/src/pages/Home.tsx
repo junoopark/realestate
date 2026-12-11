@@ -7,13 +7,15 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { DownloadButton } from '../components/Download'
+import { DriverHistory, DriverOutlook } from '../components/DriverChart'
 import { LineChart } from '../components/LineChart'
 import { RankList, SidoMap } from '../components/SidoMap'
 import { Empty, ErrorBox, Loading } from '../components/States'
 import {
-  SIDO, WINDOWS, fetchBundleVars, fetchLedger, fetchPolicies, fetchRegionBrief, fetchRegionFacts, fetchResearchForecast, fetchSignals,
-  type RegionBrief, type RegionFacts, type RegionPolicy, type ResearchForecast, type ResearchHorizon, type ResearchRegion, type WindowMonths,
+  SIDO, WINDOWS, fetchBundleVars, fetchLedger, fetchPolicies, fetchRegionBrief, fetchRegionFacts, fetchResearchDrivers, fetchResearchForecast,
+  type RegionBrief, type ResearchDrivers, type RegionFacts, type RegionPolicy, type ResearchForecast, type ResearchHorizon, type ResearchRegion, type WindowMonths,
 } from '../lib/api'
+import { BASE_NAME, pp } from '../lib/drivers'
 import { dateDots, fmtAxis, fmtChange, fmtNumber, fmtValue, kstText, monthAfter, periodLabel, signed } from '../lib/format'
 import { PRICE_INDICES } from '../lib/priceIndices'
 import { ALERT_LABEL, RESEARCH_HORIZONS, alertMark, forecastTail, horizonOf, regionOf, trendWord } from '../lib/research'
@@ -713,64 +715,7 @@ function PolicyColumn() {
   )
 }
 
-// ── KHMI Insight: 시장 특이점 · 월세 예측 · 정책 기조 ───────────────────
-
-function SignalsColumn() {
-  const signals = useApi('signals', () => fetchSignals())
-  const data = signals.data
-  if (signals.status === 'loading') return <Loading label="지표를 지난 값들과 견주고 있습니다…" lines={4} />
-  if (!data) return <ErrorBox message={signals.message ?? ''} onRetry={signals.reload} />
-  return (
-    <>
-      <p className="meta-line">17개 시도 × 지표 {data.indicators.length}개 | {periodLabel(data.period, true)} 기준</p>
-      <h4 className="col-headline">평소 범위를 벗어난 지표 {data.counts.total}건{data.counts.strong ? `, 그중 크게 벗어난 것 ${data.counts.strong}건` : ''}</h4>
-      {data.signals.length ? (
-        <ul className="bullets">
-          {data.signals.slice(0, 3).map((signal) => (
-            <li key={signal.id}><Link to={`/signals#signal-${signal.id}`}>{signal.region} · {signal.label}</Link> {signal.direction > 0 ? '▲' : '▼'} {signal.sentence}</li>
-          ))}
-        </ul>
-      ) : <p className="col-note">이번 달에는 평소 범위를 벗어난 지표가 없습니다.</p>}
-      {data.baseline && <p className="chart-note">지난 {data.baseline.months}개월 평균은 달마다 {fmtNumber(data.baseline.mean, 1)}건입니다.</p>}
-    </>
-  )
-}
-
-function ForecastColumn({ research }: { research: Loaded<ResearchForecast> }) {
-  const data = research.data
-  if (research.status === 'loading') return <Loading label="예측을 불러오고 있습니다…" lines={4} />
-  if (research.status === 'empty') return <Empty message="예측 결과가 아직 없습니다." />
-  if (!data) return <ErrorBox message={research.message ?? ''} onRetry={research.reload} />
-  const s3 = data.summary['3']
-  const s6 = data.summary['6']
-  const rows = data.regions
-    .map((item) => ({ region: item.region, h3: horizonOf(item, 3), h6: horizonOf(item, 6) }))
-    .filter((row) => row.h3?.published && row.h3.change_pct != null)
-    .sort((a, b) => (b.h3?.change_pct as number) - (a.h3?.change_pct as number))
-  const shown = rows.length > 6 ? [...rows.slice(0, 3), ...rows.slice(-2)] : rows
-  const list = (names: string[]) => (names.length ? `(${names.join('·')})` : '')
-  return (
-    <>
-      <p className="meta-line">{data.label} | {periodLabel(data.base_period, true)} → {s3 ? periodLabel(s3.target_period, true) : '–'} · {s6 ? periodLabel(s6.target_period, true) : '–'}</p>
-      <h4 className="col-headline">3개월 급등 경보 {s3?.up.length ?? 0}곳{list(s3?.up ?? [])}, 급락 경보 {s3?.down.length ?? 0}곳{list(s3?.down ?? [])}</h4>
-      <table className="table col-table">
-        <caption className="sr-only">3개월 예측 변화가 큰 지역과 작은 지역, 그 지역의 6개월 예측과 3개월 급등 확률</caption>
-        <thead><tr><th scope="col">지역</th><th scope="col" className="num">3개월</th><th scope="col" className="num">6개월</th><th scope="col" className="num">급등 확률</th></tr></thead>
-        <tbody>
-          {shown.map((row) => (
-            <tr key={row.region}>
-              <th scope="row"><Link to={`/forecast?region=${encodeURIComponent(row.region)}`}>{row.region}</Link></th>
-              <td className="num">{pct(row.h3?.change_pct)}{alertMark(row.h3?.alert)}</td>
-              <td className="num">{row.h6?.published ? `${pct(row.h6.change_pct)}${alertMark(row.h6.alert)}` : '미공개'}</td>
-              <td className="num">{share(row.h3?.p_up)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="chart-note">3개월 변화가 큰 3곳과 작은 2곳 · 급등 확률은 향후 3개월 1% 이상 오를 확률 · 예측은 확정된 전망이 아닙니다.</p>
-    </>
-  )
-}
+// ── KHMI Insight: 월세 동인(아래 Drivers) · 정책 기조 ───────────────────
 
 function StanceColumn() {
   const ledger = useApi('ledger', () => fetchLedger())
@@ -968,6 +913,93 @@ function PriceMap({ series, research }: { series: Loaded<Bundle>; research: Load
   )
 }
 
+// ── 부동산 가격 동인: 연구 모형 변화율의 동인별 기여(Shapley 값) ─────────────
+
+function Drivers() {
+  const [region, setRegion] = useState('서울')
+  const [h, setH] = useState(6)
+  const drivers = useApi(`research-drivers:${region}`, () => fetchResearchDrivers(region))
+  return (
+    <article className="home-col drv-col" aria-labelledby="drivers-title">
+      <div className="drv-head">
+        <h3 className="col-title" id="drivers-title">부동산 가격 동인</h3>
+        <div className="drv-tools ol-tools sec-tools" role="toolbar" aria-label="동인 보기 설정">
+          <label className="seg-group"><span className="seg-label">지역</span>
+            <select value={region} onChange={(event) => setRegion(event.target.value)}>{OVERVIEW_REGIONS.map((name) => <option key={name}>{name}</option>)}</select>
+          </label>
+          <div className="seg-group" role="group" aria-label="변화율 기간">
+            <span className="seg-label">기간</span>
+            <div className="seg">{RESEARCH_HORIZONS.map((value) => <button key={value} type="button" aria-pressed={h === value} onClick={() => setH(value)}>{value}개월</button>)}</div>
+          </div>
+        </div>
+      </div>
+      <p className="meta-line">월세 변화율을 6개 동인 · 자기 추세 · 지역 특성으로 나눈 기여도(Shapley 값) | 연구 모형</p>
+      {drivers.status === 'loading' && <Loading label="동인별 기여도를 불러오고 있습니다…" lines={4} />}
+      {drivers.status === 'error' && <ErrorBox message={drivers.message ?? ''} onRetry={drivers.reload} />}
+      {drivers.status === 'empty' && <Empty message="동인별 기여도가 아직 없습니다. 다음 모형 실행 뒤에 나옵니다." />}
+      {drivers.data && <DriversBody data={drivers.data} h={h} />}
+    </article>
+  )
+}
+
+function DriversBody({ data, h }: { data: ResearchDrivers; h: number }) {
+  const block = data.horizons[String(h)]
+  if (!block) return <Empty message={`${h}개월 분해가 없습니다.`} />
+  const { past, forecast } = block
+  const { groups, region } = data
+  // 문장은 6개 동인 가운데서 고른다(자기 추세 · 지역 특성은 설명이 아니라 관성 · 고정 수준이라 뺀다)
+  const ranked = forecast ? groups.filter((g) => g.id !== 'momentum' && g.id !== 'region')
+    .map((g) => ({ name: g.name, value: forecast.c[g.id] ?? 0 })).sort((a, b) => b.value - a.value) : []
+  // 반올림하면 0 인 기여(±0.005%p 미만)는 '끌어올린다·끌어내린다'고 쓰지 않는다
+  const top = ranked[0]?.value >= 0.005 ? ranked[0] : undefined
+  const bottom = ranked[ranked.length - 1]?.value <= -0.005 ? ranked[ranked.length - 1] : undefined
+  const title = `${region} 월세 ${h}개월 변화율의 동인별 기여`
+  return (
+    <div className="drv-grid">
+      <div className="drv-panel">
+        <div className="chart-tools">
+          <div className="chart-title">과거와 전망 변화율 분해<span>{periodLabel(past.target[0], true)}~{periodLabel(forecast?.target ?? past.target[past.target.length - 1], true)} · 끝나는 달 기준 · %</span></div>
+          <DownloadButton payload={{
+            varId: RENT, scope: 'drivers', view: `drivers${h}`, viewLabel: `${h}개월 변화율 분해`, title,
+            range: `${past.target[0]}~${past.target[past.target.length - 1]}`,
+            subtitle: `백테스트 결정월마다 그때 학습한 모형의 예측을 동인별 기여(%p)로 나눈 값. 기준값 + 기여의 합 = 예측, 실제 − 예측 = 모형 밖 요인`,
+            source: '한국부동산원 등 47개 지표 · KHMI 연구 모형(E2)', method: data.method,
+            table: [['변화가 끝나는 달', '결정월', `실제 ${h}개월 변화율(%)`, '예측(%)', BASE_NAME, ...groups.map((g) => g.name), '모형 밖 요인'],
+              ...past.target.map((target, i) => [target, past.t[i], past.y[i], past.pred[i], past.base[i], ...groups.map((g) => past.c[g.id]?.[i] ?? null), past.residual[i]])],
+          }} />
+        </div>
+        <DriverHistory block={block} groups={groups} h={h} label={title} />
+      </div>
+      <div className="drv-panel">
+        <div className="chart-tools">
+          <div className="chart-title">{h}개월 전망 분해<span>{forecast ? `${periodLabel(data.base_period, true)} → ${periodLabel(forecast.target, true)} · %p` : ''}</span></div>
+        </div>
+        {forecast ? <>
+          <p className="drv-lead">
+            {region} 월세는 {h}개월 뒤 <strong>{pp(forecast.pred)}%</strong>로 예측됩니다.
+            {(top || bottom) && ' 6개 동인 가운데'}
+            {top && <> 가장 크게 끌어올리는 동인은 <strong>{top.name}</strong>({pp(top.value)}%p)</>}
+            {bottom && <>{top ? ', ' : ' '}가장 크게 끌어내리는 동인은 <strong>{bottom.name}</strong>({pp(bottom.value)}%p)</>}
+            {top || bottom ? '입니다.' : ''}
+          </p>
+          <DriverOutlook forecast={forecast} groups={groups} />
+        </> : <Empty message={`${region}의 ${h}개월 예측은 공개 기준을 넘지 못해 분해도 싣지 않습니다.`} />}
+      </div>
+      <details className="col-more drv-more">
+        <summary>읽는 법</summary>
+        <ul className="bullets">
+          <li>막대 하나는 그 달까지 {h}개월 동안의 월세 변화율을, 그 {h}개월 전에 모형이 낸 예측 기준으로 나눈 것입니다. 기준값과 동인별 기여를 더하면 모형의 예측이 됩니다.</li>
+          <li>기준값은 그때 학습에 쓴 직전 4년의 평균 예측이고, 동인별 기여는 각 동인의 지표가 그 평균에서 예측을 얼마나 올리거나 내렸는지(Shapley 값, %p)입니다.</li>
+          <li>검은 선은 실제 변화율입니다. 선과 막대 합의 차이는 모형이 설명하지 못한 부분(모형 밖 요인)입니다.</li>
+          <li>점선 오른쪽은 전망입니다. 마지막으로 공표된 달에서 {h}개월 뒤 달에 최신 예측을 같은 방식으로 나눈 막대를 그렸고, 흰 점이 예측 변화율입니다.</li>
+          <li>자기 추세(짙은 회색)는 월세지수 자신의 최근 1·3·6개월 변화로, 예측에서 몫이 가장 크지만 원인이 아니라 관성이라 색 없이 그렸습니다. 기준값은 옅은 회색입니다. 지역 특성은 지역마다 다른 평균 수준입니다.{region === NATION ? ' 전국은 17개 시도의 기여를 전국 예측과 같은 가중치로 더한 값입니다.' : ''}</li>
+          <li>모형의 기여도는 인과 효과가 아니라 예측이 무엇에 기대었는지를 보여 줍니다.</li>
+        </ul>
+      </details>
+    </div>
+  )
+}
+
 export function Home() {
   const series = useApi('home-series', () => fetchBundleVars(HOME_VARS, startPeriod()))
   const research = useApi('forecast-research', () => fetchResearchForecast())
@@ -1005,17 +1037,10 @@ export function Home() {
       <section aria-labelledby="insight-title">
         <div className="sec-head">
           <h2 className="sec-title" id="insight-title">KHMI Insight</h2>
-          <span className="sec-sub">평소와 다른 움직임 · 향후 3·6개월 월세 · 정책 기조</span>
+          <span className="sec-sub">월세 동인 및 정책 기조</span>
         </div>
-        <div className="home-row even home-box">
-          <article className="home-col" aria-labelledby="signal-title">
-            <div className="col-head"><h3 className="col-title" id="signal-title">시장 특이점</h3><Link to="/signals" className="more">전체 보기 »</Link></div>
-            <SignalsColumn />
-          </article>
-          <article className="home-col" aria-labelledby="forecast-title">
-            <div className="col-head"><h3 className="col-title" id="forecast-title">예측 지표</h3><Link to="/forecast" className="more">전체 보기 »</Link></div>
-            <ForecastColumn research={research} />
-          </article>
+        <div className="home-row home-box insight-row">
+          <Drivers />
           <article className="home-col" aria-labelledby="stance-title">
             <div className="col-head"><h3 className="col-title" id="stance-title">정책 기조</h3><Link to="/policy" className="more">정책 기조와 대책 »</Link></div>
             <StanceColumn />

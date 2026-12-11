@@ -75,19 +75,30 @@ def train_index(d: Design, t: pd.Period, h: int, W: int) -> pd.Index:
     return d.df.loc[d.df.index[mask]].sort_values(["결정월", "region"]).index
 
 
-def fit_predict(d: Design, t: pd.Period, h: int, W: int, Xte: pd.DataFrame, quick: bool = False) -> tuple[pd.DataFrame, dict]:
+def fit_predict(d: Design, t: pd.Period, h: int, W: int, Xte: pd.DataFrame, quick: bool = False,
+                explain: bool = False) -> tuple[pd.DataFrame, dict]:
     """결정월 t 에서 학습하고 Xte(그 달 17개 시도 행)를 예측한다. 결과 열: region · zero · trend · ar · rf · et · xgb · e1 · e2 ·
-    p_up · p_up_ar · p_down · p_down_ar. 둘째 값은 학습 정보(행 수, 결정월 범위, 기준율 대체 여부)."""
+    p_up · p_up_ar · p_down · p_down_ar. 둘째 값은 학습 정보(행 수, 결정월 범위, 기준율 대체 여부).
+    explain 이면 E2 의 동인별 기여(c_base · c_<동인>, model/drivers.py)도 붙인다. 행마다 c_ 열의 합 = e2."""
     tr = train_index(d, t, h, W)
     y = d.df[f"G{h}"]
     ytr = y.loc[tr].values
     out = pd.DataFrame({"region": d.df.loc[Xte.index, "region"].values}, index=Xte.index)
     out["zero"] = 0.0
     out["trend"] = h * d.df.loc[Xte.index, "past1"].values
+    fitted = {}
     for name, (fs, make) in models("reg", quick).items():
-        out[name.lower()] = make().fit(d.X.loc[tr, d.feats[fs]].values, ytr).predict(Xte[d.feats[fs]].values)
+        fitted[name] = make().fit(d.X.loc[tr, d.feats[fs]].values, ytr)
+        out[name.lower()] = fitted[name].predict(Xte[d.feats[fs]].values)
     out["e1"] = out[["rf", "et", "xgb"]].mean(axis=1)
     out["e2"] = 0.5 * out["e1"] + 0.5 * out["trend"]
+    if explain:
+        from model import drivers
+        F = d.feats["full"]
+        parts = drivers.e2_contributions(fitted, F, Xte[F].values, d.df.loc[Xte.index, "past1"].values,
+                                         float(np.nanmean(d.X.loc[tr, "past1"].values)), h)
+        for c in parts.columns:
+            out[f"c_{c}"] = parts[c].values
     fallback = {}
     for event, key, positive in (("up", "p_up", y >= THR_UP), ("down", "p_down", y <= THR_DN)):
         ytr_bin = positive.loc[tr].values.astype(int)
@@ -110,7 +121,7 @@ def first_full(h: int, W: int, y0: pd.Period) -> pd.Period:
     return y0 + 12 * W - 1 + h
 
 
-def backtest(d: Design, h: int, W: int, start: str, quick: bool = False, log=print) -> pd.DataFrame:
+def backtest(d: Design, h: int, W: int, start: str, quick: bool = False, log=print, explain: bool = False) -> pd.DataFrame:
     """평가 결정월(start 이후, 창이 꽉 찬 달부터)마다 표본 외 예측. 행 = 결정월 × 지역, 열 = t · region · y · y_up · y_down + fit_predict 열."""
     y = d.df[f"G{h}"]
     months = sorted(d.df.loc[y.notna(), "결정월"].unique())
@@ -123,7 +134,7 @@ def backtest(d: Design, h: int, W: int, start: str, quick: bool = False, log=pri
         if len(train_index(d, t, h, W)) < 17 * 12:
             continue
         te = d.df.index[(d.df["결정월"] == t).values]
-        pred, _ = fit_predict(d, t, h, W, d.X.loc[te], quick)
+        pred, _ = fit_predict(d, t, h, W, d.X.loc[te], quick, explain)
         pred.insert(0, "t", str(t))
         pred.insert(2, "y", y.loc[te].values)
         pred["y_up"] = (y.loc[te] >= THR_UP).astype(int).values

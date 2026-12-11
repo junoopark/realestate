@@ -14,7 +14,8 @@ from fastapi import APIRouter, Header, HTTPException, Query, Response
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.schemas import ForecastOut
-from app.schemas_research import ResearchBacktestOut, ResearchForecastOut, ResearchMetaOut, ResearchRunIn, ResearchSaveOut
+from app.schemas_research import (ResearchBacktestOut, ResearchDriversRegionOut, ResearchForecastOut, ResearchMetaOut, ResearchRunIn,
+                                  ResearchSaveOut)
 from app.services import forecast, http_cache, research_forecast
 from app.services.regions import SIDO
 
@@ -54,7 +55,7 @@ def _require_admin(x_admin_token: str | None) -> None:
         raise HTTPException(401, "관리자 인증이 필요합니다.")
 
 
-@router.get("/forecast/research", response_model=ResearchForecastOut, response_model_exclude_unset=True,
+@router.get("/forecast/research", response_model=ResearchForecastOut, response_model_exclude_unset=True, response_model_exclude={"drivers"},
             summary="연구 모형(DFMBA 10차) 월세통합가격지수 3·6개월 전망 (GitHub Actions 가 매일 학습·예측해 올린 결과)")
 def research_forecast_result(response: Response, region: str | None = Query(default=None, description="17개 시도 중 하나. 비우면 17개 시도 전체")):
     """지역마다 3·6개월 뒤 변화율(%)·80% 범위·예측 지수·급등/급락 확률·경보와 지역별 백테스트 성적, 기간별 요약(공개·보류 지역, 경보 적중 기록).
@@ -85,6 +86,26 @@ def research_forecast_backtest(response: Response,
         raise HTTPException(503, NO_RESEARCH)
     except SQLAlchemyError:
         raise HTTPException(503, "연구 모형 백테스트를 읽지 못했습니다. 잠시 뒤 다시 시도해 주세요.")
+    http_cache.shared(response)
+    return result
+
+
+@router.get("/forecast/research/drivers", response_model=ResearchDriversRegionOut,
+            summary="연구 모형 동인별 기여: 과거 h개월 변화율과 최신 예측을 6개 동인 · 자기 추세 · 지역 특성으로 나눈 Shapley 값")
+def research_forecast_drivers(response: Response,
+                              region: str = Query(default="서울", description="17개 시도 중 하나 또는 전국")):
+    """과거(백테스트 결정월마다): 기준값 + 동인별 기여 = 그때의 예측, 실제 − 예측 = 모형 밖 요인.
+    전망(최신 결정월): 기준값 + 동인별 기여 = 예측 변화율. 공개하지 않는 예측(`published=false`)은 전망 분해도 null 이다."""
+    if region != "전국":
+        _check_region(region)
+    try:
+        result = research_forecast.drivers(region)
+    except research_forecast.NoRun:
+        raise HTTPException(503, NO_RESEARCH)
+    except SQLAlchemyError:
+        raise HTTPException(503, "연구 모형 결과를 읽지 못했습니다. 잠시 뒤 다시 시도해 주세요.")
+    if result is None:
+        raise HTTPException(404, "이 실행에는 동인별 기여가 없습니다. 다음 모형 실행 뒤에 생깁니다.")
     http_cache.shared(response)
     return result
 
