@@ -12,6 +12,8 @@ export type ChartSeries = {
   sparse?: boolean
   /** 막대 그래프(bars)에서 흐리게 그린다 (예: 예측에서 계산한 값). 끝 값 라벨을 적지 않는다. */
   muted?: boolean
+  /** 비교용 계열 (예: 고른 지역 옆의 전국·서울): 가는 선으로 그리고 끝 점·끝 값 라벨을 적지 않는다. 막대 그래프에서도 선으로 그린다. */
+  compare?: boolean
 }
 
 export type ChartBand = { from: number; to: number; tone: 'full' | 'part' }
@@ -90,10 +92,12 @@ export function LineChart({ periods, series, label, format = defaultFormat, heig
     const index = item.values.findLastIndex((value) => value != null)
     return index < 0 ? [] : [{ ...item, index, value: item.values[index] as number }]
   })
-  const endText = ends.map((item) => format(item.value))
+  // 끝 값 라벨은 비교용 계열에는 적지 않는다 (값은 말풍선·표에서 읽는다)
+  const labelEnds = ends.filter((item) => !item.compare)
+  const endText = labelEnds.map((item) => format(item.value))
   const M = {
     top: unitLabel || events?.some((event) => event.label) ? 22 : 12,
-    right: Math.max(18, Math.max(...endText.map((text) => text.length)) * 7 + 16),
+    right: Math.max(18, Math.max(0, ...endText.map((text) => text.length)) * 7 + 16),
     bottom: 30,
     left: Math.max(34, Math.max(...tickText.map((text) => text.length)) * 6.6 + 12),
   }
@@ -137,9 +141,10 @@ export function LineChart({ periods, series, label, format = defaultFormat, heig
 
   // 끝 값 라벨이 겹치면 쌓지 않는다: 하나만 적고 나머지는 범례·말풍선·표에 맡긴다.
   // 적는 것은 가장 오른쪽에서 끝나는 계열이다 (끝나는 자리가 같으면 첫 계열). 실제값 뒤에 예측이 이어질 때 예측의 끝 값을 적게 된다.
-  const sorted = [...ends].sort((a, b) => y(a.value) - y(b.value))
+  const sorted = [...labelEnds].sort((a, b) => y(a.value) - y(b.value))
   const crowded = sorted.some((item, index) => index > 0 && y(item.value) - y(sorted[index - 1].value) < 14)
-  const labelled = bars ? ends.filter((item) => !item.muted) : crowded ? [ends.reduce((best, item) => (item.index > best.index ? item : best))] : ends
+  const labelled = !labelEnds.length ? [] : bars ? labelEnds.filter((item) => !item.muted)
+    : crowded ? [labelEnds.reduce((best, item) => (item.index > best.index ? item : best))] : labelEnds
   const pAt = provisionalAt != null && provisionalAt < count ? provisionalAt : null
   // 세로 표시선의 이름: 앞의 이름과 겹치거나 차트 밖으로 나가면 적지 않는다 (선은 그대로 두고, 이름은 말풍선과 표에서 읽는다).
   const marks = (events ?? []).reduce<(ChartEvent & { at: number; show: boolean; edge: number })[]>((list, event) => {
@@ -172,7 +177,7 @@ export function LineChart({ periods, series, label, format = defaultFormat, heig
       {(series.length > 1 || range || pAt != null) && (
         <ul className="legend">
           {series.map((item) => (
-            <li key={item.key}>{bars
+            <li key={item.key}>{bars && !item.compare
               ? <span className="box-key" style={{ background: item.color, opacity: item.muted ? 0.4 : 0.9 }} />
               : <span className={`line-key${item.dashedFrom === 0 ? ' dashed' : ''}`} style={{ borderColor: item.color }} />}{item.name}</li>
           ))}
@@ -217,7 +222,7 @@ export function LineChart({ periods, series, label, format = defaultFormat, heig
           {nowAt != null && <line x1={x(nowAt)} x2={x(nowAt)} y1={M.top} y2={base} stroke="var(--muted)" strokeWidth={1} />}
           {hover != null && <line x1={x(hover)} x2={x(hover)} y1={M.top} y2={base} stroke="var(--ink-3)" strokeWidth={1} />}
           {series.map((item) => {
-            if (bars) {
+            if (bars && !item.compare) {
               const width = slot * 0.7
               return <g key={item.key} className="chart-bars" style={{ fill: item.color, stroke: item.muted ? item.color : 'none' }} strokeDasharray={item.muted ? '2 2' : undefined}>
                 {item.values.map((value, index) => value == null ? null : (
@@ -230,7 +235,7 @@ export function LineChart({ periods, series, label, format = defaultFormat, heig
             const solidEnd = Math.min(item.dashedFrom ?? count, pAt ?? count)
             return (
               <g key={item.key}>
-                <path d={path(item.values, 0, solidEnd, item.sparse)} fill="none" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" style={{ stroke: item.color }} />
+                <path d={path(item.values, 0, solidEnd, item.sparse)} fill="none" strokeWidth={item.compare ? 1.75 : 2} strokeLinejoin="round" strokeLinecap="round" style={{ stroke: item.color }} />
                 {solidEnd < count && (
                   <path d={path(item.values, Math.max(solidEnd - 1, 0), count, item.sparse)} fill="none" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" strokeDasharray="5 4" style={{ stroke: item.color }} />
                 )}
@@ -240,10 +245,10 @@ export function LineChart({ periods, series, label, format = defaultFormat, heig
               </g>
             )
           })}
-          {!bars && ends.map((item) => (
+          {!bars && labelEnds.map((item) => (
             <circle key={item.key} cx={x(item.index)} cy={y(item.value)} r={4} strokeWidth={2} style={{ fill: item.color, stroke: 'var(--surface)' }} />
           ))}
-          {hover != null && !bars && series.map((item) => {
+          {hover != null && series.filter((item) => !bars || item.compare).map((item) => {
             const value = item.values[hover]
             return value == null ? null : <circle key={item.key} cx={x(hover)} cy={y(value)} r={4} strokeWidth={2} style={{ fill: item.color, stroke: 'var(--surface)' }} />
           })}

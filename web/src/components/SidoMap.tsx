@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import korea from '../data/korea-sido.json'
 import type { LegendItem } from '../lib/scale'
 
@@ -90,26 +90,42 @@ type RankProps = {
   selected?: string | null
   onSelect?: (region: string) => void
   label: string
+  /** 값 뒤에 붙는 칸들 (예: 전망의 급등·급락 확률). 머리글과 칸마다의 내용 */
+  extra?: { heads: string[]; cells: (region: string) => ReactNode[] }
 }
 
-/** 지도 옆의 순위표: 값이 큰 순서, 0 을 가운데 둔 막대. 지도의 색을 숫자로 읽는 자리다. */
-export function RankList({ values, colorOf, format, selected, onSelect, label }: RankProps) {
+/**
+ * 지도 옆의 순위표: 값이 큰 순서의 막대. 지도의 색을 숫자로 읽는 자리다.
+ * 막대 축은 실제 값의 범위(0 포함)에 맞춘다: 가장 낮은 값이 −1% 이고 가장 높은 값이 +4% 면 0 은 왼쪽에서 1/5 자리.
+ * 음수가 없으면 0 이 왼쪽 끝, 양수가 없으면 오른쪽 끝이다.
+ */
+export function RankList({ values, colorOf, format, selected, onSelect, label, extra }: RankProps) {
   const rows = Object.entries(values).filter((entry): entry is [string, number] => entry[1] != null).sort((a, b) => b[1] - a[1])
-  const maxAbs = Math.max(...rows.map(([, value]) => Math.abs(value)), 0) || 1
-  const twoSided = rows.some(([, value]) => value < 0)
+  const low = Math.min(0, ...rows.map(([, value]) => value))
+  const high = Math.max(0, ...rows.map(([, value]) => value))
+  const span = high - low || 1
+  const zero = (-low / span) * 100   // 0 의 자리(%)
   return (
-    <ol className="rank-list" aria-label={label}>
+    <ol className={`rank-list${extra ? ' has-extra' : ''}`} aria-label={label}>
+      {extra && (
+        <li className="rank-head" aria-hidden="true">
+          <span /><span /><span /><span className="v">상승률</span>
+          {extra.heads.map((head) => <span key={head} className="x">{head}</span>)}
+        </li>
+      )}
       {rows.map(([region, value], index) => {
-        const width = (Math.abs(value) / maxAbs) * (twoSided ? 50 : 100)
+        const width = (Math.abs(value) / span) * 100
         return (
           <li key={region}>
             <button type="button" className={`rank-row${selected === region ? ' is-on' : ''}`} aria-pressed={selected === region} onClick={() => onSelect?.(region)}>
               <span className="n">{index + 1}</span>
               <span>{region}</span>
               <span className="rank-bar" aria-hidden="true">
-                <i style={{ background: colorOf(value, region), width: `${width}%`, ...(twoSided ? (value >= 0 ? { left: '50%' } : { right: '50%' }) : { left: 0 }) }} />
+                <i style={{ background: colorOf(value, region), width: `${width}%`, ...(value >= 0 ? { left: `${zero}%` } : { right: `${100 - zero}%` }) }} />
+                {low < 0 && high > 0 && <b className="rank-zero" style={{ left: `${zero}%` }} />}
               </span>
               <span className="v">{format(value, region)}</span>
+              {extra?.cells(region).map((cell, column) => <span key={extra.heads[column]} className="x">{cell}</span>)}
             </button>
           </li>
         )
