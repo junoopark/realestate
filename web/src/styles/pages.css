@@ -130,6 +130,23 @@ input.ask-input:focus-visible { outline: none; }   /* 포커스 테두리는 폼
 .bullets a { font-weight: 700; text-decoration: none; }
 .bullets a:hover { text-decoration: underline; }
 .byline { margin-top: 8px; font-size: 12px; color: var(--muted); }
+/* 대시보드: 차트 아래 설명은 접어 둔다(핵심 수치는 제목에) */
+.col-more { margin-top: 8px; font-size: 12px; }
+.col-more summary { color: var(--link); cursor: pointer; }
+.col-more .bullets { margin-top: 8px; }
+/* 대시보드 세 칸이 나란히일 때 가격·금리 차트의 위치를 맞춘다: 제목은 두 줄 높이, 금리 칸에는 탭 자리 */
+.tabs-spacer { visibility: hidden; }
+@media (min-width: 1021px) {
+  .dash-row .col-headline { min-height: calc(2 * 1.4em); }
+  .dash-row .chart-title > span { display: block; margin-left: 0; }   /* 차트 이름 · 설명을 두 줄로 고정 */
+}
+/* 주요 정책 동향: 옆 두 칸(설명을 접은 가격·금리)의 높이에 맞춰 조금 작게 */
+.dash-row .policy-item { padding: 10px 0; }
+.dash-row .policy-item h4 { margin: 3px 0 4px; font-size: 15px; }
+.dash-row .policy-sum { font-size: 13px; line-height: 1.5; }
+@media (max-width: 1020px) {
+  .tabs-spacer { display: none; }
+}
 .policy-item { padding: 12px 0; border-top: 1px solid var(--line); }
 .policy-item:first-of-type { padding-top: 0; border-top: 0; }
 .policy-item h4 { margin: 4px 0 6px; font-family: var(--serif); font-size: 16px; font-weight: 700; line-height: 1.4; letter-spacing: -0.01em; }
