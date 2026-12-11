@@ -239,3 +239,53 @@ def test_rejects_broken_nation_entry(client, patch, words):
 def test_run_without_nation_has_no_nation_key(client):
     assert upload(client, make_run()).status_code == 201
     assert "nation" not in client.get("/ai/forecast/research").json()
+
+
+# ── 동인별 기여 (/ai/forecast/research/drivers) ────────────────────────────
+
+GROUPS = [{"id": g, "name": g} for g in ("demand", "supply", "finance", "rental", "trigger", "macro", "momentum", "region")]
+
+
+def with_drivers(body: dict, regions=(*SIDO, "전국")) -> dict:
+    body = copy.deepcopy(body)
+    r = body["result"]
+    ids = [g["id"] for g in GROUPS]
+
+    def block(h):
+        n = len(BACKTEST_MONTHS)
+        past = {"t": list(BACKTEST_MONTHS), "target": [month_add(month_add(t, -1), h) for t in BACKTEST_MONTHS],
+                "y": [0.5] * n, "pred": [0.44] * n, "base": [0.2] * n, "c": {g: [0.03] * n for g in ids}, "residual": [0.06] * n}
+        return {"past": past, "forecast": {"t": r["decision_month"], "target": month_add(r["base_period"], h), "pred": 1.2, "base": 0.4,
+                                           "c": {g: 0.1 for g in ids}}}
+    r["drivers"] = {"method": "TreeSHAP", "groups": GROUPS, "regions": {x: {str(h): block(h) for h in r["horizons"]} for x in regions}}
+    return body
+
+
+def test_drivers_are_served_separately_and_not_in_the_main_result(client):
+    assert upload(client, with_drivers(make_run())).status_code == 201
+    main = client.get("/ai/forecast/research").json()
+    assert "drivers" not in main and main["regions"]                       # 홈이 받는 결과는 그대로 가볍다
+    got = client.get("/ai/forecast/research/drivers", params={"region": "서울"}).json()
+    assert got["region"] == "서울" and got["decision_month"] == "2026-11" and [g["id"] for g in got["groups"]] == [g["id"] for g in GROUPS]
+    assert sorted(got["horizons"]) == ["3", "6"] and got["horizons"]["6"]["past"]["target"][0] == "2021-06"
+    assert client.get("/ai/forecast/research/drivers", params={"region": "전국"}).json()["region"] == "전국"
+    assert client.get("/ai/forecast/research/drivers", params={"region": "평양"}).status_code == 404
+
+
+def test_run_without_drivers_answers_404_on_the_drivers_endpoint(client):
+    assert upload(client, make_run()).status_code == 201
+    response = client.get("/ai/forecast/research/drivers", params={"region": "서울"})
+    assert response.status_code == 404 and "다음 모형 실행" in response.json()["detail"]
+
+
+@pytest.mark.parametrize("breaks,words", [
+    (lambda d: d["regions"].pop("부산"), "17개 시도"),
+    (lambda d: d["regions"]["서울"].pop("3"), "예측 기간"),
+    (lambda d: d["regions"]["서울"]["6"]["past"]["y"].pop(), "과거 분해"),
+    (lambda d: d["regions"]["서울"]["6"]["forecast"]["c"].pop("macro"), "전망 분해"),
+])
+def test_rejects_broken_drivers(client, breaks, words):
+    body = with_drivers(make_run())
+    breaks(body["result"]["drivers"])
+    response = upload(client, body)
+    assert response.status_code == 422 and words in response.json()["detail"]

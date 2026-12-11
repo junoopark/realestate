@@ -315,6 +315,19 @@ export const fetchResearchForecast = () => cachedJson<ResearchForecast>('/ai/for
 export const fetchResearchBacktest = (region: string, h: number) =>
   cachedJson<ResearchBacktest>('/ai/forecast/research/backtest', { region, h }, 10 * 60_000, 60_000).catch(noRunYet)
 
+/** /ai/forecast/research/drivers: 과거 h개월 변화율과 최신 예측을 동인별 기여(Shapley 값, %p)로 나눈 것. 기준값 + 기여의 합 = 예측. */
+export type DriverGroup = { id: string; name: string }
+export type DriverBlock = {
+  past: { t: string[]; target: string[]; y: (number | null)[]; pred: (number | null)[]; base: (number | null)[]; c: Record<string, (number | null)[]>; residual: (number | null)[] }
+  forecast: { t: string; target: string; pred: number | null; base: number | null; c: Record<string, number | null> } | null
+}
+export type ResearchDrivers = {
+  decision_month: string; base_period: string; model_version: string; method: string
+  groups: DriverGroup[]; region: string; horizons: Record<string, DriverBlock>
+}
+export const fetchResearchDrivers = (region: string) =>
+  cachedJson<ResearchDrivers>('/ai/forecast/research/drivers', { region }, 10 * 60_000, 60_000).catch(noRunYet)
+
 // ── /ai/regions/table · /ai/signals · /ai/region/report (지역 비교 · 시장 특이점 · 지역 검토 보고서) ──
 
 export type TableColumn = {

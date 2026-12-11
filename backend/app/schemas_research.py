@@ -133,6 +133,52 @@ class ResearchSummaryOut(BaseModel):
     train: ResearchTrainOut
 
 
+class ResearchDriverGroupOut(BaseModel):
+    id: str = Field(max_length=20, description="동인 id (demand · supply · finance · rental · trigger · macro · momentum · region)")
+    name: str = Field(max_length=40)
+
+
+class ResearchDriverPastOut(BaseModel):
+    t: list[str] = Field(description="백테스트 결정월")
+    target: list[str] = Field(description="변화율이 끝나는 달(결정월 − 1 + h)")
+    y: list[float | None] = Field(description="실제 h개월 변화율(%)")
+    pred: list[float | None] = Field(description="그때 모형이 낸 예측(E2)")
+    base: list[float | None] = Field(description="기준값: 그 달 학습창의 평균 예측")
+    c: dict[str, list[float | None]] = Field(description="동인별 기여(%p). 기준값 + 기여의 합 = 예측")
+    residual: list[float | None] = Field(description="모형 밖 요인 = 실제 − 예측")
+
+
+class ResearchDriverForecastOut(BaseModel):
+    t: str = Field(pattern=MONTH, description="결정월")
+    target: str = Field(pattern=MONTH, description="예측 대상 달")
+    pred: float | None
+    base: float | None
+    c: dict[str, float | None]
+
+
+class ResearchDriverBlockOut(BaseModel):
+    past: ResearchDriverPastOut
+    forecast: ResearchDriverForecastOut | None = Field(default=None, description="최신 예측의 분해. 공개하지 않는 예측이면 null")
+
+
+class ResearchDriversOut(BaseModel):
+    method: str
+    groups: list[ResearchDriverGroupOut]
+    regions: dict[str, dict[str, ResearchDriverBlockOut]] = Field(description="지역(17개 시도 · 전국) → 예측 기간('3'·'6') → 분해")
+
+
+class ResearchDriversRegionOut(BaseModel):
+    """GET /ai/forecast/research/drivers: 한 지역의 동인별 기여."""
+    model_config = ConfigDict(protected_namespaces=())
+    decision_month: str
+    base_period: str
+    model_version: str
+    method: str
+    groups: list[ResearchDriverGroupOut]
+    region: str
+    horizons: dict[str, ResearchDriverBlockOut]
+
+
 class ResearchForecastOut(BaseModel):
     model_config = ConfigDict(extra="allow", protected_namespaces=())
     schema_: Literal["khmi-research-forecast/1"] = Field(alias="schema")
@@ -152,6 +198,7 @@ class ResearchForecastOut(BaseModel):
     nation: ResearchNationOut | None = Field(default=None, description="전국 예측(17개 시도 예측의 가중합). 전국 지수가 없던 실행에는 없다")
     summary: dict[str, ResearchSummaryOut] = Field(description="예측 기간(문자열 '3'·'6')별 요약")
     notes: list[str]
+    drivers: ResearchDriversOut | None = Field(default=None, description="동인별 기여(Shapley 값). /forecast/research 에는 싣지 않고 /forecast/research/drivers 로 낸다")
 
 
 class ResearchBacktestRowIn(BaseModel):

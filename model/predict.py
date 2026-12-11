@@ -15,10 +15,10 @@ import pandas as pd
 from scipy.optimize import nnls
 from sklearn.metrics import average_precision_score, brier_score_loss
 
-from model import rolling
+from model import drivers, rolling
 
 SCHEMA = "khmi-research-forecast/1"
-MODEL_VERSION = "dfmba10-e2-w4"
+MODEL_VERSION = "dfmba10-e2-w4-d1"   # -d1: 결과에 동인별 기여(drivers) 추가 — 예측값은 같다
 WINDOW = 4
 HORIZONS = (3, 6)
 EVAL_START = "2021-01"
@@ -221,6 +221,31 @@ def nation_forecast(d: rolling.Design, nation: pd.Series, backtests: dict, live:
             "weights_period": f"{t - 1 - WEIGHT_MONTHS}~{t - 1}"}
 
 
+def nation_contributions(d: rolling.Design, nation: pd.Series, backtests: dict, live: dict, t: pd.Period, horizons,
+                         nation_result: dict) -> dict:
+    """전국의 동인별 기여: 시도 기여를 전국 예측과 같은 가중치(결정월마다 그때 알던 지수로 추정)로 더한다.
+    → {h: (과거 표: t · y · e2 · c_…, 최신 행 | None, 공개 여부)}"""
+    levels = sido_levels(d.df)
+    published = {e["h"]: e["published"] for e in nation_result["horizons"]}
+    weights_now = nation_weights(levels, nation, t - 1)
+    out = {}
+    for h in horizons:
+        rows = []
+        for tm, g in backtests[h].groupby("t"):
+            tp = pd.Period(tm, "M")
+            w = nation_weights(levels, nation, tp - 1)
+            base, target = nation.get(tp - 1), nation.get(tp - 1 + h)
+            if w is None or base is None or target is None or not (np.isfinite(base) and np.isfinite(target)):
+                continue
+            c = drivers.combine_contributions(g, w)
+            if c is not None:
+                rows.append({"t": tm, "y": (target / base - 1) * 100, **c})
+        past = pd.DataFrame(rows, columns=["t", "y", "e2", *[f"c_{k}" for k in drivers.COLUMNS]])
+        now = drivers.combine_contributions(live[h], weights_now) if weights_now is not None else None
+        out[h] = (past, pd.Series(now) if now else None, bool(published.get(h)))
+    return out
+
+
 # ── 전체 ─────────────────────────────────────────────────────────────────
 
 def forecast(table: pd.DataFrame, *, source: dict, decision_month: str | None = None, window: int = WINDOW,
@@ -239,9 +264,9 @@ def forecast(table: pd.DataFrame, *, source: dict, decision_month: str | None = 
 
     backtests, live, train = {}, {}, {}
     for h in horizons:
-        bt = rolling.backtest(d, h, window, eval_start, quick, log=log)
+        bt = rolling.backtest(d, h, window, eval_start, quick, log=log, explain=True)
         backtests[h] = bt
-        live[h], train[h] = rolling.fit_predict(d, t, h, window, Xte, quick)
+        live[h], train[h] = rolling.fit_predict(d, t, h, window, Xte, quick, explain=True)
         log(f"  h={h}: 백테스트 {backtests[h]['t'].min()}~{backtests[h]['t'].max()} {len(backtests[h])}건, "
             f"최신 예측 학습 {train[h]['from']}~{train[h]['to']}")
 
@@ -276,6 +301,8 @@ def forecast(table: pd.DataFrame, *, source: dict, decision_month: str | None = 
             nation = nation[nation.index <= t - 1]
         nation_result = nation_forecast(d, nation, backtests, live, t, horizons)
         log(f"전국: {'시도 예측 가중합' if nation_result else '가중치를 추정할 자료가 모자라 내지 않음'}")
+    contributions = drivers.build(backtests, live, t, regions,
+                                  nation_contributions(d, nation, backtests, live, t, horizons, nation_result) if nation_result else None)
 
     result = {
         "schema": SCHEMA,
@@ -302,6 +329,7 @@ def forecast(table: pd.DataFrame, *, source: dict, decision_month: str | None = 
         "regions": regions,
         **({"nation": nation_result} if nation_result else {}),
         "summary": summary,
+        "drivers": contributions,
         "notes": [n for n in [
             "연구 모형의 결과이며 확정된 전망이 아닙니다.",
             "변화율은 마지막으로 공표된 달의 지수 대비 h개월 뒤 달의 지수 변화(%)입니다.",
