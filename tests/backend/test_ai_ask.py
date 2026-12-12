@@ -87,12 +87,15 @@ BAD = {"kind": "answer", "sentences": [{"text": "지원 한도는 9억 원입니
 # ── 청크와 색인 ───────────────────────────────────────────────────────────
 
 def test_chunks_are_self_contained_and_point_to_official_sources():
-    chunks = rag_corpus.build_chunks(read_seed("policies"), read_seed("policy-history"), read_seed("knowledge"), read_seed("policy-ledger"))
+    chunks = rag_corpus.build_chunks(read_seed("policies"), read_seed("policy-history"), read_seed("knowledge"), read_seed("policy-ledger"),
+                                     read_seed("zones"))
     assert len({chunk["id"] for chunk in chunks}) == len(chunks) > 100
-    kinds = {kind: [c for c in chunks if c["kind"] == kind] for kind in ("policy", "history", "era", "term", "guide", "ledger")}
+    kinds = {kind: [c for c in chunks if c["kind"] == kind] for kind in ("policy", "history", "era", "term", "guide", "ledger", "zone")}
     assert all(kinds.values())
     assert len(kinds["policy"]) == 2 * len(read_seed("policies")["policies"])          # 요약 청크 + 적용·유의점 청크
-    assert len(kinds["ledger"]) == 2 * len(read_seed("policy-ledger")["policies"])
+    ledger = read_seed("policy-ledger")
+    assert len(kinds["ledger"]) == 2 * len(ledger["policies"]) + len(ledger["news"])        # 대책 두 청크 + 최근 발표 한 청크
+    assert len(kinds["zone"]) == len(read_seed("zones")["events"]) + 1                       # 지정·해제 발표마다 + 지금 상태
     assert len(kinds["history"]) == len(read_seed("policy-history")["events"])
     assert all(20 < len(chunk["text"]) <= 900 and chunk["title"] for chunk in chunks)
     assert all(chunk["source_url"].startswith("http") for chunk in chunks if chunk["kind"] != "era")
@@ -139,6 +142,21 @@ def test_collected_releases_are_indexed_apart_from_reviewed_ones(local_database,
         raise rag_index.SQLAlchemyError("no table")
     monkeypatch.setattr(rag_index, "merge_briefs", broken)
     assert rag_index.policies() == seed                                         # 수집 표가 없으면 검토한 자료만
+
+
+def test_zone_chunks_say_where_is_regulated_now():
+    """'동탄·기흥·구리 지정으로 뭐가 달라져?', '1·3 때 풀린 곳은 지금?' 같은 질문의 근거: 발표별 변경과 지금 상태."""
+    zones = read_seed("zones")
+    chunks = {chunk["id"]: chunk for chunk in rag_corpus.zone_chunks(zones)}
+    current = chunks["zone:current"]["text"]
+    latest = max(zones["events"], key=lambda event: event["date"])
+    assert rag_corpus.korean_date(latest["date"]) in current and "구리시" in current and "서울" in current
+    assert all(len(chunk["text"]) <= 900 for chunk in chunks.values())
+    for event in zones["events"]:
+        found = [chunk for chunk in chunks.values() if chunk["title"] == f"규제지역 변경 · {event['title']}"]
+        assert found and found[0]["source_url"] == event["url"]
+        counts = event["counts"]
+        assert f"조정대상지역 {counts['adj']}곳" in found[0]["text"] and f"투기과열지구 {counts['over']}곳" in found[0]["text"]
 
 
 def test_sync_embeds_only_what_changed(indexed, monkeypatch):

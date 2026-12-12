@@ -1,7 +1,7 @@
 """RAG 색인 대상 — 검토한 정책 자료(JSON)를 검색 단위(청크)로 나눈다.
 
-원자료는 네 가지다: 주요 정책(policies, 자동 수집한 공식 발표의 원문 발췌 포함) · 최근 10년 정책 연혁(policy-history) ·
-부동산 기초(knowledge) · 정책 원장(policy-ledger, '정책 기조와 대책' 화면의 대책).
+원자료는 다섯 가지다: 주요 정책(policies, 자동 수집한 공식 발표의 원문 발췌 포함) · 최근 10년 정책 연혁(policy-history) ·
+부동산 기초(knowledge) · 정책 원장(policy-ledger, '정책 기조와 대책' 화면의 대책과 최근 발표) · 규제지역 이력(zones).
 모두 팀이 공식 원문을 읽고 정리한 자료이며, 청크마다 공식 원문 주소를 붙인다(발표 원문 전체를 색인한 것은 아니다).
 글자 수로 자르지 않고 뜻 단위로 나눈다: 청크 하나는 정책 한 건의 요약, 용어 하나, 절차 한 단계처럼 한 가지 내용만 담는다.
 그래야 답의 근거 번호가 한 가지 사실을 가리키고, 답 속 숫자를 근거와 대조할 수 있다.
@@ -126,11 +126,71 @@ def ledger_chunks(content: dict) -> list[dict]:
                              f"{head}\n적용 시점: {policy.get('timing') or ''}\n읽을 때 유의: {policy.get('reading') or ''}\n"
                              + "\n".join(f"{label}: {audience[key]}" for key, label in AUDIENCE if audience.get(key))
                              + f"\n확인할 점: {policy.get('checkpoint') or ''}", **meta))
+    for news in content.get("news", []):
+        # 원장의 '최근 발표'(대책보다 작은 발표). 한 건이 짧아 한 청크로 둔다.
+        head = (f"{news['title']} ({news.get('agency')}, {korean_date(news.get('date'))} 발표, 상태: {news.get('status')}"
+                + (f", 방향: {news['direction']}" if news.get("direction") else "") + ")")
+        chunks.append(_chunk(f"ledger:{news['id']}", news["id"], "ledger", news["title"],
+                             f"{head}\n{news.get('line') or ''}\n{news.get('body') or ''}\n대상: {news.get('who') or ''}\n"
+                             f"시점: {news.get('when') or ''}\n확인할 점: {news.get('checkpoint') or ''}",
+                             agency=news.get("agency"), published_at=news.get("date"), source_url=news.get("url"), source_name=news.get("agency")))
     return chunks
 
 
-def build_chunks(policies: dict | None, history: dict | None, knowledge: dict | None, ledger: dict | None = None) -> list[dict]:
-    chunks = policy_chunks(policies or {}) + history_chunks(history or {}) + knowledge_chunks(knowledge or {}) + ledger_chunks(ledger or {})
+ZONE_COUNTS = (("adj", "조정대상지역"), ("over", "투기과열지구"), ("spec", "투기지역"), ("ltp_sigungu", "토지거래허가구역(주택, 시군구)"))
+
+
+def _zone_names(names: list[str]) -> str:
+    """'서울 종로구', '서울 중구', '경기 과천시' → '서울 종로구·중구, 경기 과천시'. 시도마다 한 번만 적어 청크를 짧게 한다."""
+    groups: dict[str, list[str]] = {}
+    for name in names:
+        sido, _, rest = name.partition(" ")
+        groups.setdefault(sido, []).append(rest or sido)
+    return ", ".join(f"{sido} {'·'.join(rest)}" for sido, rest in groups.items())
+
+
+def zone_chunks(content: dict) -> list[dict]:
+    """규제지역 이력(규제지역 지도) → 지정·해제 발표 한 건마다 한 청크 + '지금 어디가 규제지역인가' 한 청크.
+
+    2026-12-12: '동탄·기흥·구리 규제지역 지정으로 뭐가 달라져?', '1·3 때 풀린 규제지역은 지금 어떻게 됐어?' 처럼
+    지금 상태를 묻는 질문에 근거가 없었다. 시점별 개수와 지역 상태는 팀이 원문과 대조해 만든 zones.json 을 그대로 옮긴다.
+    """
+    events = sorted(content.get("events", []), key=lambda event: event["date"])
+    if not events:
+        return []
+    chunks = []
+    for event in events:
+        counts = event.get("counts") or {}
+        changes = "\n".join(f"{change.get('sign', '')} {change.get('head', '')}: {change.get('body', '')}" for change in event.get("changes") or [])
+        announced = event.get("announced") or event["date"]
+        text = (f"{event['title']}\n{korean_date(announced)} 발표, {korean_date(event['date'])} 시행\n{changes}\n"
+                "시행 뒤 전국 지정 현황: " + ", ".join(f"{label} {counts[key]}곳" for key, label in ZONE_COUNTS if counts.get(key) is not None)
+                + f"\n근거: {event.get('source')} ({'공식 발표' if event.get('official') else '언론 보도'})")
+        chunks.append(_chunk(f"zone:{event['date']}:{hashlib.sha1(event['title'].encode('utf-8')).hexdigest()[:6]}", "zones", "zone",
+                             f"규제지역 변경 · {event['title']}", text, published_at=announced, source_url=event.get("url"),
+                             source_name=event.get("source")))
+    latest = events[-1]
+    codes, names, legend = content.get("codes", []), content.get("names", {}), content.get("state_legend", {})
+    groups: dict[str, list[str]] = {}
+    for index, code in enumerate(codes):
+        state = latest["reg"][index] if index < len(latest.get("reg", "")) else "0"
+        if state != "0":
+            groups.setdefault(legend.get("reg", {}).get(state, {}).get("label", state), []).append(names.get(code, code))
+    permit = [names.get(code, code) for index, code in enumerate(codes) if index < len(latest.get("ltp", "")) and latest["ltp"][index] != "0"]
+    lines = [f"{label} {len(found)}곳: {_zone_names(found)}" for label, found in groups.items()]
+    if permit:
+        lines.append(f"토지거래허가구역(주택) {len(permit)}곳: {_zone_names(permit)}")
+    chunks.append(_chunk("zone:current", "zones", "zone", f"규제지역 현재 상태 ({korean_date(latest['date'])} 기준)",
+                         f"규제지역 현재 상태: {korean_date(latest['date'])} 시행분까지 반영 (마지막 변경: {latest['title']})\n" + "\n".join(lines)
+                         + "\n정확한 지정 범위(제외 읍면, 대상 단지)는 각 근거 원문으로 확인해야 한다.",
+                         published_at=latest["date"], source_url=latest.get("url"), source_name="KHMI 규제지역 이력(팀 정리)"))
+    return chunks
+
+
+def build_chunks(policies: dict | None, history: dict | None, knowledge: dict | None, ledger: dict | None = None,
+                 zones: dict | None = None) -> list[dict]:
+    chunks = (policy_chunks(policies or {}) + history_chunks(history or {}) + knowledge_chunks(knowledge or {})
+              + ledger_chunks(ledger or {}) + zone_chunks(zones or {}))
     seen = set()
     for chunk in chunks:
         if chunk["id"] in seen:

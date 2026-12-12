@@ -34,7 +34,8 @@ def sync(embed=None, *, patience: int = 0, sleep=time.sleep) -> dict:
     """
     embed = embed or llm.embed
     rag_store.ensure_schema()
-    chunks = rag_corpus.build_chunks(policies(), get_content("policy-history"), get_content("knowledge"), get_content("policy-ledger"))
+    chunks = rag_corpus.build_chunks(policies(), get_content("policy-history"), get_content("knowledge"), get_content("policy-ledger"),
+                                     get_content("zones"))
     model = llm.embed_model()
     stored = rag_store.existing()
     stale = set(stored) - {chunk["id"] for chunk in chunks}

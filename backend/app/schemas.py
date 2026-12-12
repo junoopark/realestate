@@ -227,7 +227,7 @@ class AskSentenceOut(BaseModel):
 
 class AskSourceOut(BaseModel):
     n: int = Field(description="근거 번호")
-    kind: str = Field(description="policy 주요 정책 · brief 자동 수집한 공식 발표의 원문 발췌 · ledger 정책 기조와 대책(정책 원장) · history 정책 연혁 · era 시기 구분 · term 용어 · guide 절차·지표 · indicator 지역 지표(서버 계산) · forecast 예측 모델 결과(서버 계산)")
+    kind: str = Field(description="policy 주요 정책 · brief 자동 수집한 공식 발표의 원문 발췌 · ledger 정책 기조와 대책(정책 원장) · zone 규제지역 이력 · history 정책 연혁 · era 시기 구분 · term 용어 · guide 절차·지표 · indicator 지역 지표(서버 계산) · forecast 예측 모델 결과(서버 계산)")
     title: str
     agency: str | None = None
     published_at: str | None = Field(default=None, description="발표일(또는 시행일) 'YYYY-MM-DD'")
