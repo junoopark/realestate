@@ -1009,6 +1009,24 @@ export function Home() {
       <Outlook series={series} research={research} />
 
       <hr className="rule" />
+      <PriceMap series={series} research={research} />
+
+      <hr className="rule" />
+      <section aria-labelledby="insight-title">
+        <div className="sec-head">
+          <h2 className="sec-title" id="insight-title">KHMI Insight</h2>
+          <span className="sec-sub">월세 동인 및 정책 기조</span>
+        </div>
+        <div className="home-row home-box insight-row">
+          <Drivers />
+          <article className="home-col" aria-labelledby="stance-title">
+            <div className="col-head"><h3 className="col-title" id="stance-title">정책 기조</h3><Link to="/policy" className="more">정책 기조와 대책 »</Link></div>
+            <StanceColumn />
+          </article>
+        </div>
+      </section>
+
+      <hr className="rule" />
       <section aria-labelledby="dash-title">
         <div className="sec-head">
           <h2 className="sec-title" id="dash-title">KHMI Dashboard</h2>
@@ -1026,24 +1044,6 @@ export function Home() {
           <article className="home-col" aria-labelledby="policy-title">
             <div className="col-head"><h3 className="col-title" id="policy-title">주요 정책 동향</h3><Link to="/policy/news" className="more">부동산 정책 »</Link></div>
             <PolicyColumn />
-          </article>
-        </div>
-      </section>
-
-      <hr className="rule" />
-      <PriceMap series={series} research={research} />
-
-      <hr className="rule" />
-      <section aria-labelledby="insight-title">
-        <div className="sec-head">
-          <h2 className="sec-title" id="insight-title">KHMI Insight</h2>
-          <span className="sec-sub">월세 동인 및 정책 기조</span>
-        </div>
-        <div className="home-row home-box insight-row">
-          <Drivers />
-          <article className="home-col" aria-labelledby="stance-title">
-            <div className="col-head"><h3 className="col-title" id="stance-title">정책 기조</h3><Link to="/policy" className="more">정책 기조와 대책 »</Link></div>
-            <StanceColumn />
           </article>
         </div>
       </section>
