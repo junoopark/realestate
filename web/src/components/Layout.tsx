@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, Outlet, useLocation, type Location } from 'react-router-dom'
 import { AuthSlot } from './AuthSlot'
 import { setTheme, useTheme } from '../lib/theme'
+import { revealCurrent, useScrollHints } from '../lib/scrollHint'
 
 type Child = { to: string; label: string; hint?: string; end?: boolean }
 type Group = { title: string; analysis?: boolean; children: Child[] }
@@ -189,6 +190,7 @@ function ScrollManager() {
 
 export function Layout() {
   const { pathname, search, hash } = useLocation()
+  useScrollHints()
   return (
     <>
       <a href="#main" className="skip-link">본문으로 건너뛰기</a>
@@ -223,6 +225,9 @@ export function Layout() {
  */
 export function SubNav({ of }: { of: 'data' | 'policy' | 'about' }) {
   const location = useLocation()
+  const strip = useRef<HTMLDivElement>(null)
+  // 휴대폰에서 지금 화면의 칸이 오른쪽에 잘려 있으면 보이게 민다 (예: 지역 검토 보고서)
+  useEffect(() => { revealCurrent(strip.current) }, [location.pathname, location.search])
   const item = MENU.find((entry) => entry.key === of)
   const groups = item?.groups ?? []
   if (!item || !groups.length) return null
@@ -230,7 +235,7 @@ export function SubNav({ of }: { of: 'data' | 'policy' | 'about' }) {
   const here = groups.find((group) => group.children.some((child) => isCurrent(child, location))) ?? groups[0]
   return (
     <nav className="subnav no-print" aria-label={`${item.label} 하위 메뉴`}>
-      <div className="wrap">
+      <div className="wrap" ref={strip}>
         {groups.map((group) => (all || group === here
           ? (
             <span key={group.title} className="subnav-group" data-analysis={group.analysis || undefined}>

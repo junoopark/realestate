@@ -86,17 +86,17 @@ function Body({ report, waiting }: { report: Report; waiting: boolean }) {
           <div key={group.id} style={{ marginTop: 16 }}>
             <h3>{group.title} <span className="note" style={{ fontWeight: 400 }}>· {group.question}</span></h3>
             <div className="table-scroll">
-              <table className="table">
+              <table className="table table-stack stack-4">
                 <thead><tr><th scope="col">지표</th><th scope="col">기준 월</th><th scope="col" className="num">현재</th><th scope="col" className="num">1년 전 대비</th><th scope="col" className="num">순위</th><th scope="col">비고</th></tr></thead>
                 <tbody>
                   {group.rows.map((row) => (
                     <tr key={row.key}>
                       <th scope="row">{row.label}</th>
-                      <td className="period">{row.period?.replace('-', '.')}</td>
-                      <td className="num">{row.now}</td>
-                      <td className="num">{row.change}</td>
-                      <td className="num">{row.rank && row.of ? `${row.rank}/${row.of}` : '–'}</td>
-                      <td>{row.flag && <span className="chip chip-warn" style={{ whiteSpace: 'normal' }}>평소 범위 밖 · {row.flag}</span>}</td>
+                      <td className="period" data-label="기준 월">{row.period?.replace('-', '.')}</td>
+                      <td className="num" data-label="현재">{row.now}</td>
+                      <td className="num" data-label="1년 전 대비">{row.change}</td>
+                      <td className="num" data-label="순위">{row.rank && row.of ? `${row.rank}/${row.of}` : '–'}</td>
+                      <td className="wide">{row.flag && <span className="chip chip-warn" style={{ whiteSpace: 'normal' }}>평소 범위 밖 · {row.flag}</span>}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -134,16 +134,16 @@ function Body({ report, waiting }: { report: Report; waiting: boolean }) {
         )}
         <h3 style={{ marginTop: 16 }}>주요 대책과 이 지역</h3>
         <div className="table-scroll">
-          <table className="table">
+          <table className="table table-stack">
             <thead><tr><th scope="col">발표일</th><th scope="col">대책</th><th scope="col">상태</th><th scope="col">이 지역</th><th scope="col">확인할 점</th></tr></thead>
             <tbody>
               {report.policy.policies.map((policy) => (
                 <tr key={policy.id}>
-                  <td className="period">{dateDots(policy.date)}</td>
+                  <td className="period" data-label="발표일">{dateDots(policy.date)}</td>
                   <th scope="row"><Link to={`/policy?id=${policy.id}`}>{policy.short}</Link> <span className={`chip ${KIND_CHIP[policy.kind] ?? 'chip-plain'}`}>{policy.direction}</span></th>
-                  <td>{policy.status}</td>
-                  <td>{policy.applies}</td>
-                  <td>{policy.checkpoint}</td>
+                  <td data-label="상태">{policy.status}</td>
+                  <td className="wide" data-label="이 지역">{policy.applies}</td>
+                  <td className="wide" data-label="확인할 점">{policy.checkpoint}</td>
                 </tr>
               ))}
             </tbody>
