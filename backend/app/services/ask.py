@@ -20,7 +20,7 @@ from typing import Literal
 from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.services import llm, rag_store, region_brief, research_forecast
+from app.services import indicator_qa, llm, rag_store, region_brief, research_forecast
 
 logger = logging.getLogger(__name__)
 
@@ -326,11 +326,13 @@ def _answer(question: str) -> dict:
     retrieval = {"top_score": round(top, 3), "min_score": MIN_SCORE, "count": len(hits)}
     region = find_region(question)
     indicator = _indicator_source(region) if region and MARKET.search(question) else None
-    if top < MIN_SCORE and not indicator:
+    # 지표 이름(기준금리·순이동·거래량 등)이 나오면 그 지표의 값과 변화를 코드가 계산해 근거로 붙인다 (indicator_qa).
+    measured = indicator_qa.lookup(question, region)
+    if top < MIN_SCORE and not indicator and not measured:
         return _result("no_evidence", question, note=NOTE_NO_EVIDENCE, retrieval=retrieval, verified=True)
     # 문턱에 한참 못 미치는 청크는 근거로 보내지 않는다: 관련 없는 글이 답을 흐리지 않게.
     kept = [hit for hit in hits if hit["score"] + hit["boost"] >= MIN_SCORE - 0.04]
-    sources = _numbered(kept + ([indicator] if indicator else []))
+    sources = _numbered(kept + ([indicator] if indicator else []) + measured)
     return _write(question, sources, retrieval)
 
 

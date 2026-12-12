@@ -50,6 +50,7 @@ def isolated(monkeypatch):
     monkeypatch.setattr(llm, "embed", fake_embed)
     monkeypatch.setattr(llm, "ask_json", lambda *a, **k: pytest.fail("LLM must not be called here"))
     monkeypatch.setattr(ask, "_indicator_source", lambda region: None)
+    monkeypatch.setattr(ask.indicator_qa, "lookup", lambda question, region: [])
     monkeypatch.setattr(research_forecast, "active_result", lambda: pytest.fail("database must not be used"))
     monkeypatch.setattr(ask, "_forecast_source", lambda region: None)
     monkeypatch.setattr(ask, "MIN_SCORE", 0.3)   # 가짜 임베딩의 유사도 범위에 맞춘 문턱
@@ -346,6 +347,19 @@ def test_region_and_market_words_add_indicator_facts_as_a_source(indexed, monkey
     last = result["sources"][-1]
     assert result["kind"] == "answer" and last["kind"] == "indicator" and last["n"] == 6 and last["cited"] and last["link"] == "/region?region=서울"
     assert "[6] 서울의 월세통합가격지수는" in calls[0][1]["content"]
+
+
+def test_indicator_questions_answer_from_computed_values_even_without_close_chunks(indexed, monkeypatch):
+    """기준금리처럼 색인에 가까운 글이 없어도, 지표 경로(indicator_qa)가 계산한 값이 있으면 '찾지 못함'으로 끝내지 않는다."""
+    monkeypatch.setattr(ask, "MIN_SCORE", 0.99)                                  # 색인 청크는 모두 문턱 아래
+    measured = {"kind": "indicator", "title": "한국은행 기준금리 (한국은행 ECOS)", "agency": "한국은행 ECOS", "published_at": None,
+                "source_url": "https://ecos.bok.or.kr", "source_name": "한국은행 ECOS", "score": None, "link": "/dashboard",
+                "text": "한국은행 기준금리: 2026년 11월 기준 3.25%\n  2025년 11월(1년 전) 2.50% → 차이 +0.75%p"}
+    monkeypatch.setattr(ask.indicator_qa, "lookup", lambda question, region: [dict(measured)])
+    calls = fake_llm(monkeypatch, {"kind": "answer", "sentences": [{"text": "기준금리는 2026년 11월 기준 3.25%로, 1년 전 2.50%보다 0.75%p 높습니다.", "sources": [1]}]})
+    result = ask.answer("기준금리 지금 몇 %야?")
+    assert result["kind"] == "answer" and result["sources"][0]["kind"] == "indicator" and result["sources"][0]["link"] == "/dashboard"
+    assert "[1] 한국은행 기준금리: 2026년 11월 기준 3.25%" in calls[0][1]["content"]
 
 
 def test_indicator_source_comes_from_computed_facts_or_is_left_out(monkeypatch):
