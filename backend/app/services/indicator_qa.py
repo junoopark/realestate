@@ -496,6 +496,12 @@ def facts_for(spec_id: str, metric: dict, region: str, months: int | None, asked
     return full + lines
 
 
+def _ga(word: str) -> str:
+    """받침이 있으면 '이', 없으면 '가' ('동탄이', '강남구가')."""
+    last = word[-1:] or "가"
+    return "이" if "가" <= last <= "힣" and (ord(last) - 0xAC00) % 28 else "가"
+
+
 def _compare(spec_id: str, metric: dict, regions: list[str], asked: list[str]) -> list[str]:
     """'서울과 부산 미분양 비교': 지역마다 값과 1년 전 대비, 그리고 첫 지역과의 차이."""
     spec = get_spec(spec_id)
@@ -570,8 +576,10 @@ def lookup(question: str, region: str | None, places: list[tuple[str, str]] | No
             lines = facts_for(spec_id, metric, target, months, asked_at, rank_all=rank_all, by_change=by_change, falling=falling)
         if lines and spec.scope == "nation" and regions and not nation_asked:
             lines.append(f"  이 지표는 전국 값만 수집합니다({', '.join(regions)} 값은 따로 없음).")
-        if lines and spec.scope != "nation":
-            lines += [f"  '{said}' 같은 시군구 값은 챗봇이 따로 쓰지 않아 {sido} 전체 값입니다." for sido, said in local]
+        if lines and spec.scope != "nation" and local:
+            # 맨 앞에 사실로 적는다: 뒤에 붙이면 모델이 '강남구 값이 없다'만 보고 답을 포기했다(2026-12-13 운영 확인)
+            lines = [f"{said}의 {spec.label} 값은 따로 수집하지 않습니다(시도 단위로만 수집). 아래는 {said}{_ga(said)} 속한 {sido} 전체 값입니다."
+                     for sido, said in local] + lines
         if not lines and spec.scope == "sido" and asked is None:
             continue
         if not lines:
