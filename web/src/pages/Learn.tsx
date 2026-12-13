@@ -37,10 +37,10 @@ function Flow({ flow, sources }: { flow: KnowledgeFlow; sources: KnowledgeSource
       )}
       {flow.metrics && (
         <div className="table-scroll">
-          <table className="table">
+          <table className="table table-stack">
             <caption className="sr-only">투자 평가 지표</caption>
             <thead><tr><th scope="col">지표</th><th scope="col">계산</th><th scope="col">뜻</th><th scope="col">주의</th></tr></thead>
-            <tbody>{flow.metrics.map((metric) => <tr key={metric.name}><th scope="row">{metric.name}</th><td>{metric.formula}</td><td>{metric.meaning}</td><td>{metric.caution}</td></tr>)}</tbody>
+            <tbody>{flow.metrics.map((metric) => <tr key={metric.name}><th scope="row">{metric.name}</th><td className="wide" data-label="계산">{metric.formula}</td><td className="wide" data-label="뜻">{metric.meaning}</td><td className="wide" data-label="주의">{metric.caution}</td></tr>)}</tbody>
           </table>
         </div>
       )}
