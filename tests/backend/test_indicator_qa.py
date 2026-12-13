@@ -245,3 +245,74 @@ def test_ranking_questions_keep_regional_price_series(monkeypatch):
     indicator_qa.lookup("시도별 아파트 매매가격 상승률 순위", None)
     indicator_qa.lookup("아파트 매매가격 얼마나 올랐어?", None)
     assert asked == [["V002"], ["V002.N"]]
+
+
+
+# ── 변화 순위·비교·시군구·지난달·이어지는 질문 (2026-12-13) ───────────────────
+
+YEAR = [f"2025-{m:02d}" for m in range(10, 13)] + [f"2026-{m:02d}" for m in range(1, 11)]   # 2025-10 … 2026-10 (13달)
+
+@pytest.mark.parametrize("question, expected", [
+    ("전셋값 많이 오른 곳", ["V026"]), ("월셋값", ["V001"]), ("대출 금리 추이", ["V056", "V057"]), ("모기지 금리", ["V056", "V057"]),
+    ("가계부채 얼마나 늘었어?", ["V069.1", "V069.2"]), ("매수심리 어때?", ["V031"]), ("주택 공급량 순위", ["V021", "V022", "V023"]),
+    ("공공임대 공급 많은 지역", ["V076.4"]), ("민간임대 공급", ["V076.5"]), ("20대 인구 많은 곳", ["V011.1"]), ("30대 인구", ["V011.2"]),
+    ("1인당 GRDP 순위", ["V015.2"]), ("수출 추이", ["V070"]),
+])
+def test_more_ways_of_naming_indicators(question, expected):
+    assert indicator_qa.specs_for(question) == expected
+
+
+@pytest.mark.parametrize("question, months", [("서울 인구 지난달 대비", 1), ("전월 대비 기준금리", 1), ("전월세 거래량", None), ("전 분기 대비 GRDP", 3)])
+def test_one_month_and_quarter_windows(question, months):
+    assert indicator_qa.months_of(question) == months
+
+
+def test_change_questions_rank_by_change_and_falling_questions_rank_the_biggest_drop_first():
+    rows = {name: [100.0 + i] * 12 + [100.0 + 2 * i] for i, name in enumerate(SIDO)}      # 뒤쪽 시도일수록 많이 늘었다
+    counts = {**sido("V038", "미분양주택", "호", rows), "periods": YEAR}
+    up = indicator_qa.facts_for("V038", counts, "전국", None, rank_all=True, by_change=True)
+    assert "1년 전(2025년 10월) 대비 변화율" in up[0] and "(많이 늘어난 순)" in up[0] and up[1].startswith(f"  1위 {SIDO[-1]} +")
+    down = indicator_qa.facts_for("V038", counts, "전국", None, rank_all=True, by_change=True, falling=True)
+    assert "(많이 줄어든 순)" in down[0] and down[1].startswith(f"  1위 {SIDO[0]} 0.0%")
+    rates = {**sido("V003", "아파트 전세가율", "%", {name: [50.0] * 12 + [50.5] for name in SIDO}), "periods": YEAR}
+    assert "+0.50%p" in indicator_qa.facts_for("V003", rates, "전국", None, rank_all=True, by_change=True)[1]
+
+
+def test_lookup_reads_change_and_falling_words(monkeypatch):
+    rows = {name: [100.0 + i] * 12 + [100.0 + 2 * i] for i, name in enumerate(SIDO)}
+    data = {"V009": {**sido("V009", "주민등록인구", "명", rows), "periods": YEAR}}
+    monkeypatch.setattr(indicator_qa, "load", lambda ids, first_year=None: {i: data[i] for i in ids if i in data})
+    assert "(많이 줄어든 순)" in indicator_qa.lookup("인구 감소 지역", None)[0]["text"]
+    assert "(많이 늘어난 순)" in indicator_qa.lookup("인구 증가율 높은 곳", None)[0]["text"]
+    assert "(높은 순)" in indicator_qa.lookup("인구 많은 곳", None)[0]["text"]
+
+
+def test_two_regions_are_compared(monkeypatch):
+    rows = {name: [100.0, 200.0 + i] for i, name in enumerate(SIDO)}
+    data = {"V038": {**sido("V038", "미분양주택", "호", rows), "periods": ["2025-10", "2026-10"]}}
+    monkeypatch.setattr(indicator_qa, "load", lambda ids, first_year=None: data)
+    text = indicator_qa.lookup("서울과 부산 미분양 비교", "서울", [("서울", "서울"), ("부산", "부산")])[0]["text"]
+    seoul, busan = 200 + SIDO.index("서울"), 200 + SIDO.index("부산")
+    assert f"서울 미분양주택: 2026년 10월 기준 {seoul}호" in text and f"부산 미분양주택: 2026년 10월 기준 {busan}호" in text
+    assert f"부산 − 서울 = +{busan - seoul}호" in text
+
+
+def test_districts_are_answered_with_their_province_and_say_so(monkeypatch):
+    rows = {name: [100.0, 200.0] for name in SIDO}
+    data = {"V038": {**sido("V038", "미분양주택", "호", rows), "periods": ["2025-10", "2026-10"]}}
+    monkeypatch.setattr(indicator_qa, "load", lambda ids, first_year=None: data)
+    text = indicator_qa.lookup("강남구 미분양", "서울", [("서울", "강남구")])[0]["text"]
+    assert text.startswith("서울 미분양주택") and "'강남구' 같은 시군구 값은 챗봇이 따로 쓰지 않아 서울 전체 값입니다." in text
+
+
+def test_follow_up_takes_missing_indicator_place_and_time_from_the_previous_question(monkeypatch):
+    rows = {name: [float(i)] * 13 for i, name in enumerate(SIDO)}
+    data = {"V038": {**sido("V038", "미분양주택", "호", rows), "periods": [f"2025-{m:02d}" for m in range(10, 13)] + [f"2026-{m:02d}" for m in range(1, 11)]}}
+    monkeypatch.setattr(indicator_qa, "load", lambda ids, first_year=None: data)
+    text = indicator_qa.lookup("그럼 부산은?", "부산", [("부산", "부산")], previous="2026년 3월 서울 미분양은?",
+                               previous_places=[("서울", "서울")])[0]["text"]
+    assert text.startswith("부산 미분양주택: 2026년 3월 기준")
+    other = indicator_qa.lookup("작년 12월은?", None, [], previous="서울 미분양은?", previous_places=[("서울", "서울")])[0]["text"]
+    assert other.startswith("서울 미분양주택: 2025년 12월 기준")
+    ranked = indicator_qa.lookup("순위는?", None, [], previous="미분양 얼마야?", previous_places=[])[0]["text"]
+    assert "17개 시도 순위" in ranked

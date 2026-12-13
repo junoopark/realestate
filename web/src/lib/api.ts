@@ -186,12 +186,15 @@ export type AskResult = {
   model: string | null
   usage: Usage | null
   retrieval: { top_score: number; min_score: number; count: number } | null
+  /** 이어지는 질문으로 보고 함께 읽은 직전 질문 */
+  followed?: string | null
   generated_at: string
 }
 
 // 임베딩 1번 + 모델 최대 2번(각 20초 한도)이라 넉넉히 기다린다.
-export const askQuestion = (question: string, signal?: AbortSignal) =>
-  getJson<AskResult>('/ai/ask', {}, { method: 'POST', body: { question }, signal, timeoutMs: 70_000 }).catch((error: unknown) => {
+// previous: 같은 화면에서 바로 앞에 한 질문. '그럼 부산은?' 같은 이어지는 질문을 서버가 이해하는 데만 쓴다.
+export const askQuestion = (question: string, signal?: AbortSignal, previous?: string) =>
+  getJson<AskResult>('/ai/ask', {}, { method: 'POST', body: previous ? { question, previous } : { question }, signal, timeoutMs: 70_000 }).catch((error: unknown) => {
     if (error instanceof ApiError && error.status === 422) throw new ApiError('server', '질문은 2자 이상 300자 이하로 입력해 주세요.', 422)
     throw error
   })

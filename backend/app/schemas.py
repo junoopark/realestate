@@ -218,6 +218,7 @@ class RegionBriefOut(BaseModel):
 class AskIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     question: str = Field(min_length=2, max_length=300, description="질문 (2~300자). 답을 만들려고 AI 모델로 보내므로 개인정보를 넣지 않는다")
+    previous: str | None = Field(None, max_length=300, description="같은 화면에서 바로 앞에 한 질문. '그럼 부산은?' 같은 이어지는 질문을 이해하는 데만 쓴다")
 
 
 class AskSentenceOut(BaseModel):
@@ -265,6 +266,7 @@ class AskOut(BaseModel):
     model: str | None = None
     usage: BriefUsageOut | None = None
     retrieval: AskRetrievalOut | None = None
+    followed: str | None = Field(None, description="이어지는 질문으로 보고 함께 읽은 직전 질문 (없으면 null)")
     generated_at: str
 
 

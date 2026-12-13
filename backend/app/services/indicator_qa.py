@@ -36,25 +36,34 @@ TERMS = [
     (r"비은행.{0,6}(주담대|주택\s*담보)", ["V059"]),
     (r"주담대|주택\s*담보\s*대출|주택담보", ["V056"]),
     (r"전세\s*(자금\s*)?대출\s*금리|전세자금", ["V057"]),
+    (r"대출\s*금리|모기지", ["V056", "V057"], True),
     (r"정책\s*(대출|모기지|금융)|디딤돌|보금자리론|버팀목", ["V071"]),
     (r"주택\s*관련\s*대출|주택\s*대출\s*잔액", ["V050"]),
-    (r"가계\s*대출", ["V069.1", "V069.2"]),
+    (r"가계\s*(대출|부채|빚)", ["V069.1", "V069.2"]),
     (r"가계\s*신용", ["V047"]),
     (r"대출\s*태도|대출\s*행태", ["V060"]),
     (r"통화량|\bM2\b", ["V046"]),
     (r"소비자\s*물가|물가\s*지수|물가", ["V048"]),
+    (r"수출", ["V070"]),
     (r"코스피|KOSPI|주가", ["V064"]),
     (r"경기\s*선행", ["V067"]),
+    (r"임금\s*지수|시간당\s*임금", ["V049"]),
     (r"임금", ["V066"]),
     (r"주택\s*가격\s*전망\s*CSI|가격\s*전망\s*지수", ["V061", "V062", "V063"]),
+    (r"매수\s*심리|매수\s*우위|매도\s*우위|매매\s*심리", ["V031"]),
+    (r"전세\s*심리", ["V032"]),
+    (r"월세\s*심리", ["V005"]),
     (r"소비\s*심리|심리\s*지수", ["V037"]),
     (r"순\s*이동|인구\s*이동|전입|전출", ["V012"]),
     (r"세대\s*수|세대수", ["V010"]),
     (r"2030|청년\s*인구|20\s*[~–-]\s*39\s*세", ["V011.3", "V011.4"]),
+    (r"(?<!\d)20\s*대(?!\s*\d)", ["V011.1"]),
+    (r"(?<!\d)30\s*대(?!\s*\d)", ["V011.2"]),
     (r"인구", ["V009"], True),
     (r"고용률", ["V013.1"]),
     (r"취업자", ["V013.2"]),
-    (r"GRDP|지역\s*내?\s*총생산", ["V015.1"]),
+    (r"1인당\s*(GRDP|지역\s*내?\s*총생산)", ["V015.2"]),
+    (r"GRDP|지역\s*내?\s*총생산", ["V015.1"], True),
     (r"가처분\s*소득|1인당\s*소득", ["V017.1"]),
     (r"가계\s*소득|월평균\s*소득|소득", ["V074"], True),
     (r"인허가", ["V021"]),
@@ -63,7 +72,9 @@ TERMS = [
     (r"미분양", ["V038"]),
     (r"주택\s*보급률|보급률", ["V072"]),
     (r"공공\s*임대.{0,4}공급", ["V076.4"]),
+    (r"민간\s*임대.{0,4}공급", ["V076.5"]),
     (r"임대\s*주택.{0,4}공급", ["V076.3"]),
+    (r"주택\s*공급|공급\s*(량|물량)", ["V021", "V022", "V023"], True),
     (r"월세\s*(거래|실거래|신고)", ["V006.2"]),
     (r"전세\s*(거래|실거래|신고)", ["V006.3"]),
     (r"전월세\s*(거래|실거래|신고)|임대차\s*(거래|신고)", ["V006.1"]),
@@ -76,13 +87,21 @@ TERMS = [
     (r"매매\s*수급", ["V031"]),
 ]
 # 가격지수는 다른 지표가 없을 때만, 거래 유형 낱말로 고른다.
-PRICE = re.compile(r"가격|지수|시세|집값|임대료|올랐|내렸|올라|떨어|상승|하락|변화|추이|얼마")
-PRICE_TERMS = [(r"월세|임대료", "V001"), (r"전세", "V026"), (r"매매|집값|아파트\s*값|아파트\s*가격", "V002")]
+PRICE = re.compile(r"가격|지수|시세|값|임대료|올랐|내렸|올라|오른|떨어|상승|하락|변화|추이|얼마")
+PRICE_TERMS = [(r"월세|월셋|임대료", "V001"), (r"전세|전셋", "V026"), (r"매매|집값|아파트\s*값|아파트\s*가격", "V002")]
 NATION_PRICE = {"V001": "V001.N", "V026": "V026.N", "V002": "V002.N"}
 # 지역을 줄 세워 달라는 질문: '시도별 인구 순위', '미분양 많은 곳', '어디가 가장 높아'
 RANK = re.compile(r"순위|순서|랭킹|줄\s*세|지역별|시도별|광역|많은\s*(곳|지역|순|데)|적은\s*(곳|지역|순|데)|높은\s*(곳|지역|순|데)|"
-                  r"낮은\s*(곳|지역|순|데)|가장|제일|어디|어느\s*(지역|곳|시도)|상위|하위")
+                  r"낮은\s*(곳|지역|순|데)|가장|제일|어디|어느\s*(지역|곳|시도)|상위|하위|"
+                  r"(오른|올라간|내린|떨어진|늘어난|줄어든|증가한|감소한|상승한|하락한|증가|감소|상승|하락)\s*(곳|지역|시도|데|순)")
+# 수준이 아니라 변화로 줄 세워 달라는 말: '증가율 높은 곳', '많이 오른 곳', '인구 감소 지역'
+CHANGE = re.compile(r"(증가|감소|상승|하락)\s*(률|율|폭)?|오른|올랐|오르는|올라간|내린|내렸|떨어진|떨어졌|늘어난|늘었|줄어든|줄었|변화\s*(율|률|폭)|변동")
+FALLING = re.compile(r"감소|하락|내린|내렸|떨어진|떨어졌|줄어든|줄었")
+RISING = re.compile(r"증가|상승|오른|올랐|오르는|올라간|늘어난|늘었")
+SIDO_LONG = ("충청북", "충청남", "전라북", "전라남", "경상북", "경상남")
 PERIOD = re.compile(r"(?<!\d)(\d{1,2})\s*개월|(?<!\d)(\d)\s*년(?!\s*\d{1,2}\s*월)|작년|전년")
+ONE_MONTH = re.compile(r"지난\s*달|전월(?!세)|전달|한\s*달|1\s*달")      # '전월세'의 '전월'은 아니다
+ONE_QUARTER = re.compile(r"지난\s*분기|전\s*분기|직전\s*분기")
 
 
 # 시점: '2026년 3월', '26년 3월', '2026.3', '2026-03', '작년 3월', '올해 3월', '3월', '2025년 4분기', '2025년 상반기', '2025년'
@@ -200,7 +219,11 @@ def specs_for(question: str) -> list[str]:
 
 
 def months_of(question: str) -> int | None:
-    """'6개월' → 6, '2년' → 24, '작년'·'1년' → 12. 없으면 None."""
+    """'6개월' → 6, '2년' → 24, '작년'·'1년' → 12, '지난달'·'전월' → 1, '전 분기' → 3. 없으면 None."""
+    if ONE_MONTH.search(question):
+        return 1
+    if ONE_QUARTER.search(question):
+        return 3
     match = PERIOD.search(question)
     if not match:
         return None
@@ -383,8 +406,10 @@ def _at_periods(spec, metric: dict, values: list, used: str, asked: list[str], h
     return lines
 
 
-def _full_ranking(metric: dict, label: str, unit: str, asked: str | None, by_change: bool) -> list[str]:
-    """17개 시도를 줄 세운다. 지수는 수준이 아니라 1년 전 대비 변화율로 세운다(기준시점이 같아 수준 비교는 뜻이 없다)."""
+def _full_ranking(metric: dict, label: str, unit: str, asked: str | None, by_change: bool, months: int | None = None,
+                  falling: bool = False) -> list[str]:
+    """17개 시도를 줄 세운다. 지수와 '증가율·오른 곳' 질문은 수준이 아니라 변화로 세운다(지수는 기준시점이 같아 수준 비교가 뜻이 없다).
+    변화: 비율(%)은 %p 차이, 양수 값은 변화율, 음수가 섞인 값(순이동)은 차이. falling 이면 많이 줄어든 순."""
     series, periods = metric.get("series") or {}, metric["periods"]
     filled = [1 if any((series.get(name) or [None] * len(periods))[i] is not None for name in SIDO) else None for i in range(len(periods))]
     if asked:
@@ -396,27 +421,39 @@ def _full_ranking(metric: dict, label: str, unit: str, asked: str | None, by_cha
     if index is None:
         return []
     if by_change:
-        back = index - _steps(metric.get("freq") or "M", 12)
+        window = months or 12
+        back = index - _steps(metric.get("freq") or "M", window)
         if back < 0:
             return []
-        pairs = [(name, (series[name][index] / series[name][back] - 1) * 100) for name in SIDO
-                 if name in series and series[name][index] is not None and series[name][back] not in (None, 0)]
-        title = f"{label}의 1년 전({period_text(periods[back])}) 대비 변화율"
-        show = lambda value: f"{'+' if value > 0 else ''}{value:.1f}%"
+        both = [(name, series[name][back], series[name][index]) for name in SIDO
+                if name in series and series[name][index] is not None and series[name][back] is not None]
+        ago = f"{window // 12}년 전" if window % 12 == 0 else f"{window}개월 전"
+        if unit in RATE_UNITS:
+            pairs = [(name, after - before) for name, before, after in both]
+            kind, show = "변화폭", lambda value: f"{'+' if round(value, 2) > 0 else ''}{value:.2f}%p"
+        elif all(before > 0 and after >= 0 for _, before, after in both):
+            pairs = [(name, (after / before - 1) * 100) for name, before, after in both]
+            kind, show = "변화율", lambda value: f"{'+' if round(value, 1) > 0 else ''}{value:.1f}%"
+        else:
+            digits, u = _digits(unit, [after for _, _, after in both]), _unit(unit)
+            pairs = [(name, after - before) for name, before, after in both]
+            kind, show = "변화", lambda value: f"{'+' if round(value, digits) > 0 else ''}{_fmt(value, digits)}{u}"
+        title = f"{label}의 {ago}({period_text(periods[back])}) 대비 {kind}"
     else:
         pairs = [(name, series[name][index]) for name in SIDO if name in series and series[name][index] is not None]
         digits, u = _digits(unit, [value for _, value in pairs]), _unit(unit)
         title = label
         show = lambda value: f"{_fmt(value, digits)}{u}"
-    ranked = sorted(pairs, key=lambda pair: -pair[1])
+    ranked = sorted(pairs, key=lambda pair: pair[1] if falling and by_change else -pair[1])
     if not ranked:
         return []
+    direction = "많이 줄어든 순" if falling and by_change else "많이 늘어난 순" if by_change else "높은 순"
     order = ", ".join(f"{rank}위 {name} {show(value)}" for rank, (name, value) in enumerate(ranked, 1))
-    return [f"{title}: {period_text(periods[index])} 기준 {len(ranked)}개 시도 순위(높은 순)", f"  {order}"]
+    return [f"{title}: {period_text(periods[index])} 기준 {len(ranked)}개 시도 순위({direction})", f"  {order}"]
 
 
 def facts_for(spec_id: str, metric: dict, region: str, months: int | None, asked: list[str] | None = None,
-              rank_all: bool = False) -> list[str]:
+              rank_all: bool = False, by_change: bool = False, falling: bool = False) -> list[str]:
     """지표 하나의 사실 문장들. 숫자는 모두 여기서 계산한다. asked: 질문이 가리킨 시점들(asked_periods)."""
     spec = get_spec(spec_id)
     values, used = _series(metric, region, spec_id)
@@ -424,7 +461,8 @@ def facts_for(spec_id: str, metric: dict, region: str, months: int | None, asked
     label, unit, freq = metric.get("label") or spec.label, metric.get("unit") or spec.unit, metric.get("freq") or spec.freq
     is_index = not unit or "=" in unit   # 지수는 기준시점이 같아 수준 비교(순위)가 뜻이 없다
     # '시도별 인구 순위'처럼 지역을 줄 세워 달라면: 17개 시도 전체 순위(더할 수 있으면 합계도 함께)
-    full = _full_ranking(metric, label, unit, asked[0] if asked else None, is_index) if rank_all and spec.scope == "sido" and region == NATION else []
+    full = (_full_ranking(metric, label, unit, asked[0] if asked else None, is_index or by_change, months, falling)
+            if rank_all and spec.scope == "sido" and region == NATION else [])
     if index is None:
         if full:
             return full
@@ -441,7 +479,7 @@ def facts_for(spec_id: str, metric: dict, region: str, months: int | None, asked
         head = f"{where}{label} {basis}".rstrip()
         return full + _at_periods(spec, metric, values, used, asked, head, digits, u, ranks)
     lines = [f"{where}{label} {basis}: {period_text(periods[index])} 기준 {_fmt(now, digits)}{u}".replace(" :", ":")]
-    wanted = [months] if months else []
+    wanted = [months] if months and (freq == "M" or months >= 3) else []    # 분기·연 자료에 '지난달'은 없다
     defaults = {"M": [3, 12], "Q": [3, 12], "H": [12], "A": [12]}.get(freq, [12])
     for back in dict.fromkeys(wanted + defaults):
         step = _steps(freq, back)
@@ -458,16 +496,58 @@ def facts_for(spec_id: str, metric: dict, region: str, months: int | None, asked
     return full + lines
 
 
-def lookup(question: str, region: str | None) -> list[dict]:
-    """질문에 맞는 지표 근거들. 지표 낱말이 없거나 자료를 못 받으면 빈 목록."""
+def _compare(spec_id: str, metric: dict, regions: list[str], asked: list[str]) -> list[str]:
+    """'서울과 부산 미분양 비교': 지역마다 값과 1년 전 대비, 그리고 첫 지역과의 차이."""
+    spec = get_spec(spec_id)
+    label, unit = metric.get("label") or spec.label, metric.get("unit") or spec.unit
+    periods, freq = metric["periods"], metric.get("freq") or spec.freq
+    rows = {name: _series(metric, name, spec_id)[0] for name in regions}
+    shown = [v for values in rows.values() for v in values if v is not None]
+    if not shown:
+        return []
+    digits, u = _digits(unit, shown), _unit(unit)
+    lines, got = [], []
+    for name, values in rows.items():
+        index, why = _resolve(asked[0], periods, values) if asked else (_latest(values), "값이 없습니다")
+        if index is None:
+            lines.append(f"{name} {label}: {why}.")
+            continue
+        back = index - _steps(freq, 12)
+        trend = f" (1년 전 대비 {_change(values[back], values[index], digits, u)})" if back >= 0 and values[back] is not None else ""
+        lines.append(f"{name} {label}: {period_text(periods[index])} 기준 {_fmt(values[index], digits)}{u}{trend}")
+        got.append((name, values[index]))
+    first = got[0] if got else None
+    for name, value in got[1:]:
+        diff = value - first[1]
+        sign = "+" if round(diff, digits) > 0 else ""
+        lines.append(f"  {name} − {first[0]} = {sign}{_fmt(diff, digits)}{'%p' if u == '%' else u}")
+    return lines
+
+
+def lookup(question: str, region: str | None, places: list[tuple[str, str]] | None = None, previous: str = "",
+           previous_places: list[tuple[str, str]] | None = None) -> list[dict]:
+    """질문에 맞는 지표 근거들. 지표 낱말이 없거나 자료를 못 받으면 빈 목록.
+    places: 질문에 나온 지역 (시도, 질문 속 표기) 차례대로. previous: 이어지는 질문이면 직전 질문 — 지금 질문에 없는
+    지표·지역·시점을 거기서 이어받는다('서울 미분양은?' → '그럼 부산은?')."""
     spec_ids = specs_for(question)
+    carried = not spec_ids and bool(previous)
+    if carried:
+        spec_ids = specs_for(previous)
     if not spec_ids:
         return []
-    asked = NATION if re.search(r"전국|우리나라|국내", question) else region
-    rank_all = asked is None and bool(RANK.search(question))
+    places = list(places if places is not None else ([(region, region)] if region else []))
+    nation_asked = bool(re.search(r"전국|우리나라|국내", question))
+    if previous and not places and not nation_asked and not RANK.search(question):
+        places = list(previous_places or [])
+    regions = list(dict.fromkeys(name for name, _ in places))[:4]
+    asked = NATION if nation_asked else (regions[0] if regions else None)
+    wording = question + (" " + previous if carried else "")
+    rank_all = asked is None and bool(RANK.search(wording))
+    by_change = bool(CHANGE.search(wording))
+    falling = bool(FALLING.search(wording)) and not RISING.search(wording)
     if asked in (None, NATION) and not rank_all:     # 시도 순위를 물으면 시도 가격지수를 그대로 쓴다
         spec_ids = [NATION_PRICE.get(spec_id, spec_id) for spec_id in spec_ids]
-    asked_at = asked_periods(question)
+    asked_at = asked_periods(question) or (asked_periods(previous) if previous and not months_of(question) else [])
     first_year = start_year(asked_at)
     try:
         metrics = load(spec_ids, first_year) if first_year != datetime.now(timezone.utc).year - 6 else load(spec_ids)
@@ -475,15 +555,23 @@ def lookup(question: str, region: str | None) -> list[dict]:
         logger.warning("지표 근거를 받지 못했습니다: %s", spec_ids)
         return []
     # 시점을 물었으면('작년 3월') 기간('작년' → 12개월)으로 읽지 않는다
-    months, sources = (None if asked_at else months_of(question)), []
+    months = None if asked_at else (months_of(question) or (months_of(previous) if carried else None))
+    # '강남구'처럼 시군구를 물으면 시도 값으로 답하되 그렇다고 밝힌다(시군구 값은 챗봇이 쓰지 않는다)
+    local = [(sido, said) for sido, said in places if said not in SIDO and not said.startswith(SIDO_LONG)]
+    sources = []
     for spec_id in spec_ids:
         metric, spec = metrics.get(spec_id), get_spec(spec_id)
         if not metric or not spec:
             continue
         target = NATION if spec.scope == "nation" else (asked or NATION)
-        lines = facts_for(spec_id, metric, target, months, asked_at, rank_all=rank_all)
-        if lines and spec.scope == "nation" and asked not in (None, NATION):
-            lines.append(f"  이 지표는 전국 값만 수집합니다({asked} 값은 따로 없음).")
+        if len(regions) >= 2 and spec.scope != "nation" and not nation_asked:
+            lines = _compare(spec_id, metric, regions, asked_at)
+        else:
+            lines = facts_for(spec_id, metric, target, months, asked_at, rank_all=rank_all, by_change=by_change, falling=falling)
+        if lines and spec.scope == "nation" and regions and not nation_asked:
+            lines.append(f"  이 지표는 전국 값만 수집합니다({', '.join(regions)} 값은 따로 없음).")
+        if lines and spec.scope != "nation":
+            lines += [f"  '{said}' 같은 시군구 값은 챗봇이 따로 쓰지 않아 {sido} 전체 값입니다." for sido, said in local]
         if not lines and spec.scope == "sido" and asked is None:
             continue
         if not lines:
