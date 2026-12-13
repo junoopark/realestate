@@ -55,6 +55,7 @@ function Answer({ result }: { result: AskResult }) {
         {result.kind === 'advice' && <span className="chip chip-warn">판단은 드리지 않습니다</span>}
         {result.kind === 'forecast' && <span className="chip chip-plain">예측 결과</span>}
         {result.kind === 'sources_only' && <span className="chip chip-plain">근거 자료만 보여 드립니다</span>}
+        {result.followed && <span className="note">앞 질문 “{result.followed}”에 이어서 읽었습니다</span>}
       </div>
 
       {result.note && <p className={result.kind === 'no_evidence' ? 'answer-empty' : 'brief-note'}>{result.note}</p>}
@@ -114,6 +115,8 @@ export function Ask() {
     const question = text.replace(/\s+/g, ' ').trim()
     if (question.length < 2 || running.current) return
     const id = ++counter.current
+    // 바로 앞 질문(답이 온 것만)을 함께 보낸다. 이어지는 질문인지는 서버가 좁게 판단한다.
+    const previous = [...turns].reverse().find((turn) => turn.status === 'done')?.question
     const controller = new AbortController()
     running.current = controller
     setInput('')
@@ -122,7 +125,7 @@ export function Ask() {
       if (running.current === controller) running.current = null
       setTurns((list) => list.map((turn) => (turn.id === id ? { ...turn, ...patch } : turn)))
     }
-    askQuestion(question, controller.signal).then(
+    askQuestion(question, controller.signal, previous).then(
       (result) => settle({ status: 'done', result }),
       (error: unknown) => {
         if (controller.signal.aborted) settle({ status: 'stopped' })

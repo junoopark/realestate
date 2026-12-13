@@ -118,7 +118,7 @@ def ask_question(body: AskIn, request: Request):
     사라·팔라는 질문은 `advice`, 가격 전망 질문은 `forecast` 로 답하며 이 셋은 답 문장을 지어내지 않는다."""
     client = request.headers.get("x-forwarded-for", "").split(",")[0].strip() or (request.client.host if request.client else "")
     try:
-        return ask.answer(body.question, client)
+        return ask.answer(body.question, client, body.previous)
     except ask.Busy as exc:
         raise HTTPException(429, str(exc), headers={"Retry-After": "60"})
     except ask.Unavailable as exc:
