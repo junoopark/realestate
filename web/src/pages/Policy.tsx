@@ -159,9 +159,9 @@ function WatchTable({ policy, bundle, zones }: { policy: LedgerPolicy; bundle: L
       {bundle.status === 'error' && <ErrorBox message={bundle.message ?? ''} onRetry={bundle.reload} />}
       {bundle.data && (rows.length ? (
         <div className="table-scroll">
-          <table className="table">
+          <table className="table table-stack">
             <thead><tr><th scope="col">지표 · {region}</th><th scope="col" className="num">발표한 달 ({periodLabel(month)})</th><th scope="col" className="num">석 달 뒤</th><th scope="col" className="num">지금</th><th scope="col" className="num">발표 뒤 변화</th></tr></thead>
-            <tbody>{rows.map((row) => <tr key={row.name}><th scope="row">{row.name}</th><td className="num">{row.then}</td><td className="num">{row.later}</td><td className="num">{row.now} <span className="note">({periodLabel(row.period)})</span></td><td className="num">{row.change}</td></tr>)}</tbody>
+            <tbody>{rows.map((row) => <tr key={row.name}><th scope="row">{row.name}</th><td className="num" data-label={`발표한 달 (${periodLabel(month)})`}>{row.then}</td><td className="num" data-label="석 달 뒤">{row.later}</td><td className="num" data-label="지금">{row.now} <span className="note">({periodLabel(row.period)})</span></td><td className="num" data-label="발표 뒤 변화">{row.change}</td></tr>)}</tbody>
           </table>
         </div>
       ) : <Empty message="이 대책의 발표 달부터 견줄 수 있는 지표 자료가 없습니다." />)}
