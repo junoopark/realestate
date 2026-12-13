@@ -20,7 +20,7 @@ from typing import Literal
 from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.services import llm, rag_store, region_brief, research_forecast
+from app.services import indicator_qa, llm, rag_store, region_brief, research_forecast
 
 logger = logging.getLogger(__name__)
 
@@ -251,7 +251,9 @@ def check_answer(sentences: list[AnswerSentence], sources: list[dict]) -> list[s
 
 SYSTEM = (
     "너는 한국 주택 정책 자료를 근거로 질문에 답하는 도우미다. 다음 규칙을 지킨다.\n"
-    "1. [근거]에 있는 내용만으로 답한다. 근거가 질문에 직접 답하지 못하면 kind 를 \"no_evidence\" 로 하고 sentences 를 비운다. 추측하지 않는다.\n"
+    "1. [근거]에 있는 내용만으로 답한다. 근거가 질문에 직접 답하지 못하면 kind 를 \"no_evidence\" 로 하고 sentences 를 비운다. 추측하지 않는다. "
+    "다만 근거가 질문의 일부에 답하거나, 물은 내용(대상·자격·일정 등)이 아직 정해지지 않았다고 근거에 적혀 있으면 "
+    "근거에 있는 만큼 답하고, 정해지지 않은 부분은 근거에 적힌 대로 그렇다고 쓴다.\n"
     "2. 문장마다 근거 번호를 sources 에 적는다. 그 문장의 숫자·날짜·금액은 모두 그 근거에 적힌 그대로여야 한다. "
     "근거에 없는 숫자는 쓰지 않고, 단위를 바꾸거나 새로 계산하지 않는다.\n"
     "3. 발표·계획·시행을 근거에 적힌 대로 구분한다. 계획을 이미 시행된 것처럼 쓰지 않는다.\n"
@@ -324,11 +326,13 @@ def _answer(question: str) -> dict:
     retrieval = {"top_score": round(top, 3), "min_score": MIN_SCORE, "count": len(hits)}
     region = find_region(question)
     indicator = _indicator_source(region) if region and MARKET.search(question) else None
-    if top < MIN_SCORE and not indicator:
+    # 지표 이름(기준금리·순이동·거래량 등)이 나오면 그 지표의 값과 변화를 코드가 계산해 근거로 붙인다 (indicator_qa).
+    measured = indicator_qa.lookup(question, region)
+    if top < MIN_SCORE and not indicator and not measured:
         return _result("no_evidence", question, note=NOTE_NO_EVIDENCE, retrieval=retrieval, verified=True)
     # 문턱에 한참 못 미치는 청크는 근거로 보내지 않는다: 관련 없는 글이 답을 흐리지 않게.
     kept = [hit for hit in hits if hit["score"] + hit["boost"] >= MIN_SCORE - 0.04]
-    sources = _numbered(kept + ([indicator] if indicator else []))
+    sources = _numbered(kept + ([indicator] if indicator else []) + measured)
     return _write(question, sources, retrieval)
 
 

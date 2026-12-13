@@ -50,6 +50,7 @@ def isolated(monkeypatch):
     monkeypatch.setattr(llm, "embed", fake_embed)
     monkeypatch.setattr(llm, "ask_json", lambda *a, **k: pytest.fail("LLM must not be called here"))
     monkeypatch.setattr(ask, "_indicator_source", lambda region: None)
+    monkeypatch.setattr(ask.indicator_qa, "lookup", lambda question, region: [])
     monkeypatch.setattr(research_forecast, "active_result", lambda: pytest.fail("database must not be used"))
     monkeypatch.setattr(ask, "_forecast_source", lambda region: None)
     monkeypatch.setattr(ask, "MIN_SCORE", 0.3)   # 가짜 임베딩의 유사도 범위에 맞춘 문턱
@@ -87,11 +88,15 @@ BAD = {"kind": "answer", "sentences": [{"text": "지원 한도는 9억 원입니
 # ── 청크와 색인 ───────────────────────────────────────────────────────────
 
 def test_chunks_are_self_contained_and_point_to_official_sources():
-    chunks = rag_corpus.build_chunks(read_seed("policies"), read_seed("policy-history"), read_seed("knowledge"))
+    chunks = rag_corpus.build_chunks(read_seed("policies"), read_seed("policy-history"), read_seed("knowledge"), read_seed("policy-ledger"),
+                                     read_seed("zones"))
     assert len({chunk["id"] for chunk in chunks}) == len(chunks) > 100
-    kinds = {kind: [c for c in chunks if c["kind"] == kind] for kind in ("policy", "history", "era", "term", "guide")}
+    kinds = {kind: [c for c in chunks if c["kind"] == kind] for kind in ("policy", "history", "era", "term", "guide", "ledger", "zone")}
     assert all(kinds.values())
     assert len(kinds["policy"]) == 2 * len(read_seed("policies")["policies"])          # 요약 청크 + 적용·유의점 청크
+    ledger = read_seed("policy-ledger")
+    assert len(kinds["ledger"]) == 2 * len(ledger["policies"]) + len(ledger["news"])        # 대책 두 청크 + 최근 발표 한 청크
+    assert len(kinds["zone"]) == len(read_seed("zones")["events"]) + 1                       # 지정·해제 발표마다 + 지금 상태
     assert len(kinds["history"]) == len(read_seed("policy-history")["events"])
     assert all(20 < len(chunk["text"]) <= 900 and chunk["title"] for chunk in chunks)
     assert all(chunk["source_url"].startswith("http") for chunk in chunks if chunk["kind"] != "era")
@@ -102,6 +107,57 @@ def test_chunks_are_self_contained_and_point_to_official_sources():
     assert rag_corpus.korean_date("2020-07-31") == "2020년 7월 31일"
     with pytest.raises(ValueError):
         rag_corpus.build_chunks({"policies": [read_seed("policies")["policies"][0]] * 2}, None, None)
+
+
+def test_every_suggested_question_has_its_policy_in_the_index():
+    """'정책 기조와 대책' 화면의 추천 질문(ask)은 그 대책의 원장 청크가 색인에 있어야 답할 수 있다 (2026-12-08: 1·29·6·30 이 빠져 있었다).
+    질문 속 대책 이름(8·13 등)은 그 대책 청크의 제목에 있어야 제목 가산점으로 그 청크가 먼저 올라온다."""
+    ledger = read_seed("policy-ledger")
+    chunks = {chunk["id"]: chunk for chunk in rag_corpus.ledger_chunks(ledger)}
+    for policy in ledger["policies"]:
+        summary, apply = chunks[f"ledger:{policy['id']}#summary"], chunks[f"ledger:{policy['id']}#apply"]
+        assert summary["source_url"].startswith("http") and summary["published_at"] == policy["date"]
+        assert policy["summary"] in summary["text"] and policy["timing"] in apply["text"]
+        for term in ask.key_terms(policy.get("ask") or ""):
+            where = summary["title"] if term[0].isdigit() else summary["title"] + summary["text"] + apply["text"]
+            assert term in where, (policy["id"], term)
+    by_id = {policy["id"]: policy for policy in ledger["policies"]}
+    assert "동탄" in chunks["ledger:p0630#summary"]["text"] and "LTV 70% → 40%" in chunks["ledger:p0630#summary"]["text"]
+    assert by_id["p0813"]["audience"]["supply"] in chunks["ledger:p0813#apply"]["text"]
+    every = "".join(chunk["text"] for chunk in chunks.values())
+    assert not [item["why"] for policy in ledger["policies"] for item in policy.get("review", []) if item["why"] in every]   # 팀의 평가는 근거에 넣지 않는다
+
+
+def test_collected_releases_are_indexed_apart_from_reviewed_ones(local_database, monkeypatch):
+    """'주요 정책 정리'에 보이는 자동 수집 발표(원문 발췌)도 색인한다. 종류를 brief 로 두어 화면에서 검토한 자료와 구분한다."""
+    seed = read_seed("policies")
+    automatic = {**seed["policies"][0], "id": "auto-abc", "title": "내년 수도권 공공주택 입주자 모집", "review_status": "automatic",
+                 "status": "공식 발표 · 자동 요약", "source_url": "https://www.molit.go.kr/release/1"}
+    monkeypatch.setattr(rag_index, "merge_briefs", lambda reviewed: {**reviewed, "policies": reviewed["policies"] + [automatic]})
+    chunks = rag_corpus.build_chunks(rag_index.policies(), None, None)
+    briefs = [chunk for chunk in chunks if chunk["kind"] == "brief"]
+    assert [chunk["id"] for chunk in briefs] == ["policy:auto-abc#summary", "policy:auto-abc#apply"]
+    assert "상태: 공식 발표 · 자동 요약" in briefs[0]["text"]
+    assert sum(chunk["kind"] == "policy" for chunk in chunks) == 2 * len(seed["policies"])
+    def broken(reviewed):
+        raise rag_index.SQLAlchemyError("no table")
+    monkeypatch.setattr(rag_index, "merge_briefs", broken)
+    assert rag_index.policies() == seed                                         # 수집 표가 없으면 검토한 자료만
+
+
+def test_zone_chunks_say_where_is_regulated_now():
+    """'동탄·기흥·구리 지정으로 뭐가 달라져?', '1·3 때 풀린 곳은 지금?' 같은 질문의 근거: 발표별 변경과 지금 상태."""
+    zones = read_seed("zones")
+    chunks = {chunk["id"]: chunk for chunk in rag_corpus.zone_chunks(zones)}
+    current = chunks["zone:current"]["text"]
+    latest = max(zones["events"], key=lambda event: event["date"])
+    assert rag_corpus.korean_date(latest["date"]) in current and "구리시" in current and "서울" in current
+    assert all(len(chunk["text"]) <= 900 for chunk in chunks.values())
+    for event in zones["events"]:
+        found = [chunk for chunk in chunks.values() if chunk["title"] == f"규제지역 변경 · {event['title']}"]
+        assert found and found[0]["source_url"] == event["url"]
+        counts = event["counts"]
+        assert f"조정대상지역 {counts['adj']}곳" in found[0]["text"] and f"투기과열지구 {counts['over']}곳" in found[0]["text"]
 
 
 def test_sync_embeds_only_what_changed(indexed, monkeypatch):
@@ -291,6 +347,19 @@ def test_region_and_market_words_add_indicator_facts_as_a_source(indexed, monkey
     last = result["sources"][-1]
     assert result["kind"] == "answer" and last["kind"] == "indicator" and last["n"] == 6 and last["cited"] and last["link"] == "/region?region=서울"
     assert "[6] 서울의 월세통합가격지수는" in calls[0][1]["content"]
+
+
+def test_indicator_questions_answer_from_computed_values_even_without_close_chunks(indexed, monkeypatch):
+    """기준금리처럼 색인에 가까운 글이 없어도, 지표 경로(indicator_qa)가 계산한 값이 있으면 '찾지 못함'으로 끝내지 않는다."""
+    monkeypatch.setattr(ask, "MIN_SCORE", 0.99)                                  # 색인 청크는 모두 문턱 아래
+    measured = {"kind": "indicator", "title": "한국은행 기준금리 (한국은행 ECOS)", "agency": "한국은행 ECOS", "published_at": None,
+                "source_url": "https://ecos.bok.or.kr", "source_name": "한국은행 ECOS", "score": None, "link": "/dashboard",
+                "text": "한국은행 기준금리: 2026년 11월 기준 3.25%\n  2025년 11월(1년 전) 2.50% → 차이 +0.75%p"}
+    monkeypatch.setattr(ask.indicator_qa, "lookup", lambda question, region: [dict(measured)])
+    calls = fake_llm(monkeypatch, {"kind": "answer", "sentences": [{"text": "기준금리는 2026년 11월 기준 3.25%로, 1년 전 2.50%보다 0.75%p 높습니다.", "sources": [1]}]})
+    result = ask.answer("기준금리 지금 몇 %야?")
+    assert result["kind"] == "answer" and result["sources"][0]["kind"] == "indicator" and result["sources"][0]["link"] == "/dashboard"
+    assert "[1] 한국은행 기준금리: 2026년 11월 기준 3.25%" in calls[0][1]["content"]
 
 
 def test_indicator_source_comes_from_computed_facts_or_is_left_out(monkeypatch):
