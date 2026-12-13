@@ -126,3 +126,122 @@ def test_load_picks_panel_series_like_the_live_bundle(monkeypatch):
     assert got["V006.2"]["scope"] == "sido" and got["V006.2"]["series"]["서울"][-1] == 7596.0
     assert got["V006.2"]["label"] == "아파트 전월세 실거래 신고건수(월세, 보증부 포함)"
     assert indicator_qa.facts_for("V069.1", got["V069.1"], "전국", None)[0] == "예금취급기관 가계대출(전체): 2026년 9월 기준 1,358.5조원"
+
+
+# ── 특정 시점·순위 질문 (2026-12-13) ─────────────────────────────────────────
+
+from datetime import datetime, timezone
+
+TODAY = datetime(2026, 12, 13, tzinfo=timezone.utc)
+
+
+@pytest.mark.parametrize("question, expected", [
+    ("2026년 3월 서울 미분양은?", ["2026-03"]),
+    ("26년 3월 서울 미분양", ["2026-03"]),
+    ("2026.3 기준금리", ["2026-03"]),
+    ("작년 12월 기준금리는?", ["2025-12"]),
+    ("올해 3월 인구", ["2026-03"]),
+    ("3월 부산 인구", ["?-03"]),
+    ("2025년 4분기 GRDP", ["2025Q4"]),
+    ("2025년 상반기 착공", ["2025H1"]),
+    ("2025년 서울 미분양", ["2025"]),
+    ("기준금리 2025년 1월과 2026년 11월 비교", ["2025-01", "2026-11"]),
+    ("작년보다 얼마나 올랐어?", []),                 # '작년'만 있으면 기간(12개월)으로 본다
+    ("8·13 대책 이후 서울 매매가격", []),            # 대책 이름은 시점이 아니다
+    ("10.15 대책 대출 한도", []),
+    ("8월 13일 발표 이후 매매가격", []),            # 날짜(일)까지 있으면 대책 발표일로 보고 건너뛴다
+    ("최근 6개월 변화", []),
+])
+def test_asked_periods(question, expected):
+    assert indicator_qa.asked_periods(question, TODAY) == expected
+
+
+def monthly(values, start=(2025, 1), name="전국", **extra):
+    year, month = start
+    periods = []
+    for _ in values:
+        periods.append(f"{year}-{month:02d}")
+        year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+    return {"var": "V043", "label": "한국은행 기준금리", "unit": "연%", "freq": "M", "scope": "nation", "periods": periods,
+            "series": {name: values}, "source_name": "한국은행 ECOS", "source_url": None, **extra}
+
+
+def test_value_at_an_asked_month_with_its_change_to_now():
+    rate = monthly([3.0, 2.75, 2.75] + [2.5] * 15 + [2.75, 3.0, 3.0, 3.0, 3.25])   # 2025-01 … 2026-11
+    lines = indicator_qa.facts_for("V043", rate, "전국", None, ["2025-12"])
+    assert lines[0] == "한국은행 기준금리: 2025년 12월 기준 2.50%"
+    assert lines[-1] == "  최신 2026년 11월 3.25% → 2025년 12월보다 차이 +0.75%p"
+
+
+def test_two_asked_months_are_compared():
+    rate = monthly([3.0, 2.75, 2.75] + [2.5] * 15 + [2.75, 3.0, 3.0, 3.0, 3.25])
+    lines = indicator_qa.facts_for("V043", rate, "전국", None, ["2025-01", "2026-11"])
+    assert "  2025년 1월 → 2026년 11월: 차이 +0.25%p" in lines
+
+
+def test_month_without_year_is_the_latest_such_month_and_missing_months_are_explained():
+    rate = monthly([2.5] * 23)   # 2025-01 … 2026-11
+    assert indicator_qa.facts_for("V043", rate, "전국", None, ["?-12"])[0] == "한국은행 기준금리: 2025년 12월 기준 2.50%"
+    assert indicator_qa.facts_for("V043", rate, "전국", None, ["?-03"])[0] == "한국은행 기준금리: 2026년 3월 기준 2.50%"
+    future = indicator_qa.facts_for("V043", rate, "전국", None, ["2027-03"])
+    assert future[0] == "한국은행 기준금리: 2027년 3월 값은 아직 발표되지 않았습니다(최신 2026년 11월)."
+    assert "최신값은 2026년 11월 기준 2.50%" in future[1]
+    past = indicator_qa.facts_for("V043", rate, "전국", None, ["2019-03"])
+    assert "수집 범위(2025년 1월부터) 밖" in past[0]
+
+
+def test_a_year_on_monthly_data_uses_its_last_month_and_a_month_on_quarterly_data_uses_its_quarter():
+    rate = monthly([2.5] * 23)
+    assert indicator_qa.facts_for("V043", rate, "전국", None, ["2025"])[0] == "한국은행 기준금리: 2025년 12월 기준 2.50%"
+    quarterly = {**rate, "freq": "Q", "periods": ["2025Q1", "2025Q2", "2025Q3", "2025Q4"], "series": {"전국": [1.0, 2.0, 3.0, 4.0]}}
+    assert indicator_qa.facts_for("V043", quarterly, "전국", None, ["2025-05"])[0] == "한국은행 기준금리: 2025년 2분기 기준 2.00%"
+
+
+def test_older_months_widen_the_requested_range():
+    assert indicator_qa.start_year([], TODAY) == 2020
+    assert indicator_qa.start_year(["2018-03"], TODAY) == 2017
+    assert indicator_qa.start_year(["2010"], TODAY) == 2016            # 자료는 2016년부터
+
+
+def sido(var, label, unit, rows, periods=("2026-09", "2026-10")):
+    return {"var": var, "label": label, "unit": unit, "freq": "M", "scope": "sido", "periods": list(periods),
+            "series": rows, "source_name": "KOSIS", "source_url": None}
+
+
+def test_ranking_questions_list_all_seventeen_regions():
+    rows = {name: [1000.0 + i, 2000.0 + i] for i, name in enumerate(SIDO)}
+    people = sido("V009", "주민등록인구", "명", rows)
+    lines = indicator_qa.facts_for("V009", people, "전국", None, rank_all=True)
+    assert lines[0] == "주민등록인구: 2026년 10월 기준 17개 시도 순위(높은 순)"
+    assert lines[1].startswith(f"  1위 {SIDO[-1]} 2,016명, 2위 {SIDO[-2]} 2,015명") and lines[1].endswith(f"17위 {SIDO[0]} 2,000명")
+    assert any(line.startswith("17개 시도 합계") for line in lines)
+
+
+def test_price_indexes_are_ranked_by_change_not_level():
+    rows = {name: [100.0] * 12 + [100.0 + i] for i, name in enumerate(SIDO)}
+    index = sido("V002", "아파트 매매가격지수", "", rows, periods=[f"2025-{m:02d}" for m in range(10, 13)] + [f"2026-{m:02d}" for m in range(1, 11)])
+    lines = indicator_qa.facts_for("V002", index, "전국", None, rank_all=True)
+    assert lines[0].startswith("아파트 매매가격지수의 1년 전(2025년 10월) 대비 변화율: 2026년 10월 기준")
+    assert lines[1].startswith(f"  1위 {SIDO[-1]} +16.0%")
+
+
+@pytest.mark.parametrize("question, ranked", [
+    ("광역시도별 인구 순위", True), ("미분양 많은 곳은?", True), ("어디가 전세가율이 제일 높아?", True),
+    ("인구 얼마야?", False), ("서울 인구 순위", False),
+])
+def test_lookup_ranks_only_when_no_region_is_named(monkeypatch, question, ranked):
+    rows = {name: [1000.0 + i, 2000.0 + i] for i, name in enumerate(SIDO)}
+    data = {"V009": sido("V009", "주민등록인구", "명", rows), "V038": sido("V038", "미분양주택", "호", rows),
+            "V003": sido("V003", "아파트 전세가율", "%", rows)}
+    monkeypatch.setattr(indicator_qa, "load", lambda ids, first_year=None: {i: data[i] for i in ids if i in data})
+    region = "서울" if question.startswith("서울") else None
+    text = indicator_qa.lookup(question, region)[0]["text"]
+    assert ("17개 시도 순위(높은 순)" in text) is ranked
+
+
+def test_ranking_questions_keep_regional_price_series(monkeypatch):
+    asked = []
+    monkeypatch.setattr(indicator_qa, "load", lambda ids, first_year=None: asked.append(ids) or {})
+    indicator_qa.lookup("시도별 아파트 매매가격 상승률 순위", None)
+    indicator_qa.lookup("아파트 매매가격 얼마나 올랐어?", None)
+    assert asked == [["V002"], ["V002.N"]]
