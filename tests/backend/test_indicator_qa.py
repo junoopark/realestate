@@ -302,7 +302,9 @@ def test_districts_are_answered_with_their_province_and_say_so(monkeypatch):
     data = {"V038": {**sido("V038", "미분양주택", "호", rows), "periods": ["2025-10", "2026-10"]}}
     monkeypatch.setattr(indicator_qa, "load", lambda ids, first_year=None: data)
     text = indicator_qa.lookup("강남구 미분양", "서울", [("서울", "강남구")])[0]["text"]
-    assert text.startswith("서울 미분양주택") and "'강남구' 같은 시군구 값은 챗봇이 따로 쓰지 않아 서울 전체 값입니다." in text
+    first, second = text.split("\n")[:2]
+    assert first == "강남구의 미분양주택현황 값은 따로 수집하지 않습니다(시도 단위로만 수집). 아래는 강남구가 속한 서울 전체 값입니다."
+    assert second.startswith("서울 미분양주택")
 
 
 def test_follow_up_takes_missing_indicator_place_and_time_from_the_previous_question(monkeypatch):
@@ -316,3 +318,7 @@ def test_follow_up_takes_missing_indicator_place_and_time_from_the_previous_ques
     assert other.startswith("서울 미분양주택: 2025년 12월 기준")
     ranked = indicator_qa.lookup("순위는?", None, [], previous="미분양 얼마야?", previous_places=[])[0]["text"]
     assert "17개 시도 순위" in ranked
+
+
+def test_district_particle():
+    assert indicator_qa._ga("강남구") == "가" and indicator_qa._ga("동탄") == "이"
