@@ -116,29 +116,6 @@ function AskBar() {
   )
 }
 
-// ── 하려는 일로 바로 가기 (README '하려는 일별 화면' 표의 첫 화면) ──────────
-// 사용자를 유형으로 나누지 않고, 시나리오(정책 담당자·기관 투자자·월세 투자자·이사를 앞둔 개인)의 출발점만 보여 준다.
-
-const GOALS: { to: string; title: string; text: string }[] = [
-  { to: '/signals', title: '평소와 다른 지역 찾기', text: '시장 특이점 → 정책 기조와 견주기' },
-  { to: '/region/report', title: '한 지역을 한 장으로', text: '시장 · 정책 · 주의할 점 보고서' },
-  { to: '/forecast', title: '월세 3·6개월 전망', text: '예측 범위와 과거 적중 성적' },
-  { to: '/region', title: '옮겨 갈 동네 살피기', text: '매매·전세·월세 흐름 → 계약 절차' },
-]
-
-function GoalLinks() {
-  return (
-    <nav className="goal-links" aria-label="하려는 일로 바로 가기">
-      {GOALS.map((goal) => (
-        <Link key={goal.to} to={goal.to} className="goal-link">
-          <strong>{goal.title}</strong>
-          <span>{goal.text}</span>
-        </Link>
-      ))}
-    </nav>
-  )
-}
-
 // ── Overview: 시장 동향 및 전망 ──────────────────────────────────────────
 
 type ChartView = 'yoy' | 'mom' | 'level' | 'prob'
@@ -1029,7 +1006,6 @@ export function Home() {
   return (
     <div className="wrap home">
       <AskBar />
-      <GoalLinks />
       <Outlook series={series} research={research} />
 
       <hr className="rule" />
