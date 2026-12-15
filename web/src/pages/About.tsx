@@ -87,7 +87,7 @@ const COLLECT: [string, string][] = [
 
 // 부동산 정책 메뉴의 화면마다 자료를 모으는 기준이 다르다 (backend: policy_collector · policy_briefs · data/policy-history.json · policy-ledger.json).
 const POLICY_SCREENS: ReactNode[][] = [
-  [<Link key="monitor" to="/policy/news?tab=monitor">새 발표 모니터링</Link>,
+  [<Link key="monitor" to="/policy/news?tab=monitor">자동 수집 원문 (미검토)</Link>,
     '주택과 관련돼 보이는 새 발표의 후보 목록',
     '기관의 발표 목록에서 제목이나 설명에 대출·세제·임대차·공급·주택 낱말이 있는 것을 자동으로 모읍니다. 내용은 검토하지 않았고, 빠진 발표가 있을 수 있습니다.',
     '6시간마다 자동'],

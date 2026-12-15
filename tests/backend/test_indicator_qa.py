@@ -322,3 +322,30 @@ def test_follow_up_takes_missing_indicator_place_and_time_from_the_previous_ques
 
 def test_district_particle():
     assert indicator_qa._ga("강남구") == "가" and indicator_qa._ga("동탄") == "이"
+
+
+@pytest.mark.parametrize("question, expected", [
+    ("1주택자 양도소득세 비과세 요건 알려줘", []),            # '양도소득세'의 '소득'은 소득 지표가 아니다
+    ("서울 가계소득은?", ["V074"]),
+    ("서울 주택 수요는 어때?", ["V012", "V010", "V031"]),     # 수요 = 순이동·세대수·매수심리
+    ("부산 수요 동향", ["V012", "V010", "V031"]),
+    ("투기 수요 억제 대책이 뭐야?", []),                      # 정책 문장 속 '수요'는 지표가 아니다
+    ("금리 전망은 어때?", ["V043"]),                           # 종류 없는 '금리'는 기준금리
+    ("주담대 금리 추이", ["V056"]),
+    ("CD금리 얼마야?", ["V044"]),
+    ("요즘 금리 어때?", ["V043"]),
+    ("공공재개발 이차보전 금리 지원 내용은?", []),   # 정책 문장 속 '금리'는 지표 질문이 아니다
+])
+def test_tax_concept_and_bare_rate_words_2026_12_15(question, expected):
+    assert indicator_qa.specs_for(question) == expected
+
+
+@pytest.mark.parametrize("question, expected", [
+    ("투기적 주택 수요 억제 대책 알려줘", []),               # '주택 수요' 뒤에 상태를 묻는 말이 없으면 지표가 아니다
+    ("서울 주택 수요는 어때?", ["V012", "V010", "V031"]),
+    ("미국 금리 전망은?", []),                              # 해외 금리는 국내 기준금리가 아니다
+    ("연준 기준금리 얼마야?", []),
+    ("기준금리 얼마야?", ["V043"]),
+])
+def test_demand_and_foreign_words_2026_12_15_evening(question, expected):
+    assert indicator_qa.specs_for(question) == expected

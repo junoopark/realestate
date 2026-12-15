@@ -170,6 +170,12 @@
       "name": "타당성 분석 지표 및 내부수익률의 한계",
       "organization": "한국개발연구원 KDI 공공투자관리센터",
       "url": "https://pimac.kdi.re.kr/cooperation/qna_nview.jsp?idx=2315&pg=2&pp=10&skey=&stype="
+    },
+    {
+      "id": "reb-rone",
+      "name": "부동산통계 R-ONE: 아파트 전세가율·전월세전환율",
+      "organization": "한국부동산원",
+      "url": "https://www.reb.or.kr/r-one/portal/openapi/openApiIntroPage.do"
     }
   ],
   "glossary": [
@@ -481,6 +487,26 @@
       "why": "주택 구입 자금과 상환 부담을 검토하는 지표입니다. 반영 대출·소득 인정·만기 계산 방식에 따라 결과가 달라 실제 심사 기준을 확인합니다.",
       "source_ids": [
         "household-debt-ratios"
+      ]
+    },
+    {
+      "id": "jeonse-ratio",
+      "term": "전세가율",
+      "category": "시장 지표",
+      "definition": "매매가격 대비 전세가격의 비율(%)입니다. 한국부동산원 R-ONE이 아파트 기준으로 시도·시군구별 값을 매달 공표합니다.",
+      "why": "전세가율이 높으면 매매가와 전세보증금의 차이가 작아 갭투자가 쉬워지고, 집값이 내리면 보증금을 돌려받지 못할 위험이 커집니다. 지역별 값은 KHMI 지표(아파트 전세가율)로 볼 수 있습니다.",
+      "source_ids": [
+        "reb-rone"
+      ]
+    },
+    {
+      "id": "conversion-rate",
+      "term": "전월세전환율",
+      "category": "시장 지표",
+      "definition": "전세보증금을 월세로 바꿀 때 적용하는 연 환산 이율(%)입니다. 월세에 12를 곱한 값을 전세보증금에서 월세보증금을 뺀 금액으로 나누어 구합니다.",
+      "why": "전환율이 높을수록 같은 보증금을 월세로 돌릴 때 임차인의 월 부담이 커집니다. 시장에서 실제 적용된 평균값이며, 법으로 정한 전환율 상한과는 구분합니다. 지역별 값은 KHMI 지표(아파트 전월세전환율)로 볼 수 있습니다.",
+      "source_ids": [
+        "reb-rone"
       ]
     },
     {

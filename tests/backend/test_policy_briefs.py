@@ -337,3 +337,10 @@ def test_empty_same_site_frame_falls_back_to_pdf(monkeypatch):
     result = policy_text.fetch_document({"source_id": "molit", "source_url": "https://www.molit.go.kr/USR/NEWS/m_71/dtl.jsp?id=1"})
     assert result["kind"] == "official_pdf"
     assert [pdf for _, pdf in calls] == [False, False, True]
+
+
+
+def test_notices_about_fake_posts_are_not_policy_briefs():
+    assert briefs.selection_reason("현재 유포되고 있는 부동산 대책 관련 게시글의 보도에 유의하여 주시기 바랍니다.") is None
+    assert briefs.selection_reason("[참고] 현재 유포되고 있는 부동산 대책 관련 게시글의 보도에 유의하여 주시기 바랍니다.") is None
+    assert briefs.selection_reason("공공재개발 사업수수료 3%→1% 한시 인하")              # 실제 정책 발표는 그대로 고른다
