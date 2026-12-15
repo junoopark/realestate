@@ -62,6 +62,9 @@ NOTE_ADVICE = "사라·팔라는 판단은 드리지 않습니다. 자금 사정
 NOTE_FORECAST = ("가격 전망은 KHMI 예측 결과로만 답합니다. "
                  "예측은 아파트 월세(월세통합가격지수)의 3·6개월 뒤만 다루며, 매매·전세는 지금까지의 숫자만 보여 드립니다.")
 NOTE_SOURCES_ONLY = "확인된 답을 만들지 못해, 찾은 자료를 그대로 보여 드립니다."
+# '금리 전망은?'처럼 지표의 전망을 물으면 지금 값으로 답하되, 전망은 답하지 않는다는 말을 답 앞에 서버가 붙인다.
+# 모델에게 맡기지 않는다: 전망에 관한 문장은 AI 가 쓰지 않는다 (2026-12-15 밤)
+NOTE_NO_OUTLOOK = "이 지표의 전망은 답하지 않습니다. KHMI의 예측은 아파트 월세만 다룹니다. 대신 지금 값과 최근 변화를 알려 드립니다."
 
 
 class Unavailable(Exception):
@@ -129,6 +132,11 @@ def skips_forecast(question: str) -> bool:
     """'전망·오를까' 질문을 예측 경로 대신 지표 경로로 보낼지. 지표 이름이 있고 가격(월세·전세·매매·집값)은 묻지 않을 때만.
     '서울 인구 느는데 월세 앞으로 오를까?'는 월세를 물으므로 지금처럼 예측값으로 답한다 (2026-12-15 저녁)."""
     return names_indicator(question) and not PRICE_ASKED.search(question)
+
+
+def asks_outlook(question: str) -> bool:
+    """앞날을 묻는 질문인가. '주택가격전망 CSI 지금 몇이야?'의 '전망'은 지표 이름이므로 빼고 본다."""
+    return bool(FORECAST.search(re.sub(r"가격\s*전망\s*(CSI|지수)", " ", question, flags=re.IGNORECASE)))
 
 
 # 이어지는 질문에서 지역 말고는 이어 묻는 말만 있는가 ('그럼 경기는?', '부산도 어때?'). 이때만 직전 질문의 시장 낱말을 이어받는다.
@@ -358,7 +366,7 @@ SYSTEM = (
     "정책을 한 문장으로 함께 적는다. 정책이 숫자를 움직였다고 원인으로 단정하지 않는다.\n"
     # '금리 전망은?'에 기준금리 숫자가 근거에 있는데도 no_evidence 로 끝났다 (2026-12-15 운영 확인)
     "9. 질문이 금리·심리지수 같은 지표의 전망을 묻는데 [근거]에 그 지표의 숫자가 있으면 no_evidence 로 하지 않는다. "
-    "전망은 쓰지 않고, 근거에 적힌 지금 값과 최근 변화로 답한다.\n"
+    "전망은 쓰지 않고, 근거에 적힌 지금 값과 최근 변화로 답한다(전망에 답하지 않는다는 안내는 화면이 따로 붙인다).\n"
     "반드시 JSON으로만 답한다."
 )
 
@@ -442,7 +450,10 @@ def _answer(question: str, context: str = "") -> dict:
         # 모델은 부르지 않는다. 문턱 아래 자료는 답으로 오해할 수 있어 보여 주지 않는다 (2026-12-15 저녁 팀 결정).
         return _result("no_evidence", question, note=_no_evidence_note(question), retrieval=retrieval, verified=True)
     sources = _numbered(kept + ([indicator] if indicator else []) + measured + ([policy] if policy else []))
-    return _write(question, sources, retrieval, context)
+    result = _write(question, sources, retrieval, context)
+    if result["kind"] == "answer" and asks_outlook(probe):
+        result["note"] = NOTE_NO_OUTLOOK
+    return result
 
 
 def answer(question: str, client: str = "", previous: str | None = None) -> dict:
