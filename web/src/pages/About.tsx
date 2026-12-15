@@ -46,7 +46,7 @@ const PRINCIPLES = [
   ['문장은 검사를 통과해야 나갑니다', '문장 속 숫자·부호·비교·기준 시점을 근거와 대조합니다. 틀리면 한 번만 다시 쓰게 하고, 그래도 틀리면 근거를 그대로 옮긴 문장으로 대신하고 그 사실을 표시합니다.'],
   ['전망은 예측 모델 결과만 옮깁니다', '연구 모형의 결과만 보여 줍니다. 백테스트에서 직전 값 유지보다 오차가 작았던 지역·기간만 공개하고, 80% 범위와 지난 성적을 함께 보여 줍니다.'],
   ['사고팔 시점은 추천하지 않습니다', '판단에 쓸 지표와 정책 조건만 정리합니다. 어느 지역이 낫다는 순위도 매기지 않습니다.'],
-  ['자료에 없으면 멈춥니다', 'KHMI에게 묻기는 가까운 자료가 없으면 추측하지 않고 찾지 못했다고 답합니다. 답에는 근거 번호와 원문 주소를 붙입니다.'],
+  ['자료에 없으면 멈춥니다', '‘KHMI에게 묻기’는 가까운 자료가 없으면 추측하지 않고 찾지 못했다고 답합니다. 답에는 근거 번호와 원문 주소를 붙입니다.'],
 ]
 
 // ── 2. 어떻게 쓰나 ─────────────────────────────────────────
@@ -184,9 +184,9 @@ function LiveStatus() {
         {policies.data && <><div className="tile-value">{policies.data.policies.length}건 정리</div><div className="tile-sub">마지막 확인 {kstText(policies.data.last_checked_at)} · 6시간마다</div></>}
       </div>
       <div className="tile">
-        <div className="tile-label">KHMI에게 묻기가 검색하는 자료</div>
+        <div className="tile-label">‘KHMI에게 묻기’가 검색하는 자료</div>
         {rag.status === 'loading' && <Loading label="확인하는 중…" lines={1} />}
-        {rag.status === 'error' && <div className="tile-sub">색인 상태를 불러오지 못했습니다. KHMI에게 묻기는 색인이 준비돼야 답합니다.</div>}
+        {rag.status === 'error' && <div className="tile-sub">색인 상태를 불러오지 못했습니다. ‘KHMI에게 묻기’는 색인이 준비돼야 답합니다.</div>}
         {rag.data && <><div className="tile-value">{rag.data.chunks}개 조각</div><div className="tile-sub">주요 정책, 정책 히스토리, 용어와 절차 안내를 나눠 담은 검색용 자료</div></>}
       </div>
     </div>
