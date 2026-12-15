@@ -3,7 +3,7 @@
 // 숫자는 잰 날짜가 있는 측정값이며 docs/시나리오와-요구사항.md 와 docs/ai-log.md 에 근거가 있다. 화면에는 사용자 유형을 적지 않는다.
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { Flow, Part, Points, StackTable } from '../components/AboutParts'
+import { Architecture, Flow, Part, Points, StackTable } from '../components/AboutParts'
 import { SubNav } from '../components/Layout'
 
 const REPO = 'https://github.com/junoopark/realestate'
@@ -148,35 +148,6 @@ const LIMITS = [
   ['사람 손이 필요한 자료가 있습니다', '주요 대책의 요약과 규제지역 이력은 새 대책이 나오면 사람이 추가해야 합니다. 그 사이의 발표는 자동 요약으로 먼저 나옵니다.'],
   ['사용자 시험을 하지 못했습니다', '이용 흐름은 팀이 정하고 스크립트로 확인했습니다. 실제 사용자를 모셔 놓고 한 사용성 시험은 하지 않았습니다.'],
 ]
-
-function Architecture() {
-  return (
-    <div className="arch table-scroll">
-      <svg viewBox="0 0 980 430" role="img" style={{ minWidth: 720 }}
-           aria-label="서비스 구성도. 브라우저가 Vercel의 React 화면을 열고, 화면은 같은 주소의 /api 로 Render의 FastAPI 서버를 부른다. 서버는 Supabase의 PostgreSQL(pgvector 포함)을 읽고 쓰며, Google Gemini로 문장과 임베딩을 만들고, 공공 통계 Open API와 기관 보도자료를 수집한다. GitHub Actions가 매일, 그리고 6시간마다 수집을 시작한다.">
-        <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--ink-3)" /></marker></defs>
-        <rect className="box" x="20" y="150" width="150" height="76" rx="10" /><text x="95" y="182" textAnchor="middle" fontSize="14" fontWeight="700">사용자 브라우저</text><text className="sub" x="95" y="202" textAnchor="middle">PC · 휴대전화</text>
-        <rect className="box main" x="230" y="130" width="200" height="116" rx="10" /><text x="330" y="160" textAnchor="middle" fontSize="14" fontWeight="700">화면 · React</text>
-        <text className="sub" x="330" y="180" textAnchor="middle">Vite · TypeScript</text><text className="sub" x="330" y="198" textAnchor="middle">Vercel (CDN · /api 전달·캐시)</text><text className="sub" x="330" y="216" textAnchor="middle">입력 · 로딩 · 오류 · 응답 · 출처</text>
-        <rect className="box main" x="500" y="110" width="210" height="156" rx="10" /><text x="605" y="140" textAnchor="middle" fontSize="14" fontWeight="700">서버 · FastAPI</text>
-        <text className="sub" x="605" y="160" textAnchor="middle">Render · Swagger (/api/docs)</text><text className="sub" x="605" y="182" textAnchor="middle">① 숫자 계산 (지표 · 특이점 · 예측)</text>
-        <text className="sub" x="605" y="200" textAnchor="middle">② 근거 검색 (RAG)</text><text className="sub" x="605" y="218" textAnchor="middle">③ AI 문장 검증 · 보관</text><text className="sub" x="605" y="236" textAnchor="middle">④ 수집 (지표 · 정책 발표)</text>
-        <rect className="box main" x="780" y="130" width="180" height="116" rx="10" /><text x="870" y="160" textAnchor="middle" fontSize="14" fontWeight="700">DB · PostgreSQL</text>
-        <text className="sub" x="870" y="180" textAnchor="middle">Supabase · 행 수준 보안</text><text className="sub" x="870" y="198" textAnchor="middle">지표 · 정책 · 검토 자료</text><text className="sub" x="870" y="216" textAnchor="middle">pgvector (챗봇 검색) · AI 문장</text>
-        <rect className="box" x="500" y="20" width="210" height="52" rx="10" /><text x="605" y="42" textAnchor="middle" fontSize="13" fontWeight="700">Google Gemini</text><text className="sub" x="605" y="60" textAnchor="middle">문장 작성 · 임베딩 (키는 서버에만)</text>
-        <rect className="box" x="430" y="330" width="250" height="76" rx="10" /><text x="555" y="356" textAnchor="middle" fontSize="13" fontWeight="700">공공 통계 Open API · 기관 발표</text>
-        <text className="sub" x="555" y="376" textAnchor="middle">R-ONE · ECOS · KOSIS · 국토부 실거래</text><text className="sub" x="555" y="394" textAnchor="middle">국토교통부 · 금융위원회 · 행정안전부</text>
-        <rect className="box" x="740" y="330" width="220" height="76" rx="10" /><text x="850" y="356" textAnchor="middle" fontSize="13" fontWeight="700">GitHub Actions</text>
-        <text className="sub" x="850" y="376" textAnchor="middle">지표: 매일 09:40</text><text className="sub" x="850" y="394" textAnchor="middle">정책 발표: 6시간마다</text>
-        <path className="wire" d="M170 188H228" markerEnd="url(#arrow)" /><path className="wire" d="M430 188H498" markerEnd="url(#arrow)" /><text className="wire-label" x="464" y="180" textAnchor="middle">/api</text>
-        <path className="wire" d="M710 188H778" markerEnd="url(#arrow)" markerStart="url(#arrow)" />
-        <path className="wire" d="M605 110V74" markerEnd="url(#arrow)" markerStart="url(#arrow)" />
-        <path className="wire" d="M575 266V328" markerEnd="url(#arrow)" /><text className="wire-label" x="568" y="302" textAnchor="end">수집</text>
-        <path className="wire" d="M850 330V300H660V268" markerEnd="url(#arrow)" /><text className="wire-label" x="756" y="294" textAnchor="middle">수집 시작 (관리자 토큰)</text>
-      </svg>
-    </div>
-  )
-}
 
 export function Notes() {
   return (
