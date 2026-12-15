@@ -360,7 +360,7 @@ export function Policy() {
               </div>
             </section>
             <Trend ledger={data} pick={(id) => update({ id })} />
-            <p className="note">{data.source_note} 정책 발표는 {dateDots(data.as_of)}까지 반영했습니다. 그 뒤의 발표는 <Link to="/policy/news?tab=monitor">새 발표 모니터링</Link>에서 자동으로 수집합니다.</p>
+            <p className="note">{data.source_note} 정책 발표는 {dateDots(data.as_of)}까지 반영했습니다. 그 뒤의 발표는 <Link to="/policy/news?tab=monitor">자동 수집 원문 (미검토)</Link>에서 자동으로 수집합니다.</p>
           </>
         )}
       </div>

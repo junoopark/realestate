@@ -53,7 +53,7 @@ const PRINCIPLES = [
 const MENUS: { name: string; text: string; links: [string, string][] }[] = [
   { name: 'Home', text: '지역과 기간을 고르면 동향과 전망이 바로 나옵니다. 가격·금리·정책 동향, 시장 특이점, 예측, 정책 기조, 시도별 상승률 지도와 질문 칸이 한 화면에 있습니다.', links: [['첫 화면', '/']] },
   { name: '부동산 데이터', text: '지표를 직접 보는 화면과, 지역을 분석해 주는 화면이 있습니다.', links: [['지표 대시보드', '/dashboard'], ['지역별 동향', '/region'], ['지역 비교', '/region/compare'], ['지역 검토 보고서', '/region/report'], ['시장 특이점', '/signals'], ['예측 지표', '/forecast']] },
-  { name: '부동산 정책', text: '공식 발표를 모아 둔 화면과, 정책을 분석해 주는 화면이 있습니다.', links: [['새 발표 모니터링', '/policy/news?tab=monitor'], ['주요 정책 정리', '/policy/news'], ['정책 히스토리', '/policy/history'], ['정책 기조와 대책', '/policy'], ['규제지역 지도', '/policy/zones'], ['KHMI에게 묻기', '/ask']] },
+  { name: '부동산 정책', text: '공식 발표를 모아 둔 화면과, 정책을 분석해 주는 화면이 있습니다.', links: [['주요 정책 정리', '/policy/news'], ['자동 수집 원문 (미검토)', '/policy/news?tab=monitor'], ['정책 히스토리', '/policy/history'], ['정책 기조와 대책', '/policy'], ['규제지역 지도', '/policy/zones'], ['KHMI에게 묻기', '/ask']] },
   { name: 'About', text: '서비스 설명과 배움 자료입니다.', links: [['부동산 기초', '/learn'], ['이용 통계', '/usage']] },
 ]
 

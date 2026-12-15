@@ -38,7 +38,7 @@
 
 /* 하려는 일로 바로 가기 (홈 맨 위, 시나리오별 출발점) */
 .goal-links { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 0 0 24px; }
-.goal-link { display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--soft); color: var(--ink); text-decoration: none; transition: border-color 0.15s; }
+.goal-link { display: flex; flex-direction: column; gap: 3px; word-break: keep-all; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--soft); color: var(--ink); text-decoration: none; transition: border-color 0.15s; }
 .goal-link:hover, .goal-link:focus-visible { border-color: var(--link); }
 .goal-link strong { color: var(--title); font-size: 15px; }
 .goal-link span { color: var(--muted); font-size: 13px; }
