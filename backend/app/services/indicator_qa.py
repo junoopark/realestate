@@ -329,6 +329,11 @@ def _series(metric: dict, region: str, spec_id: str = "") -> tuple[list[float | 
     series = metric.get("series") or {}
     if region in series:
         return series[region], region
+    # 전국 단위 지표인데 계열 이름이 '전국'이 아닌 것(주택가격전망 CSI 의 '서울 권역' 등): 계열이 하나면 그것이 이 지표의 값이다.
+    # 이게 없어 'CSI 지금 몇이야?'에 "값은 수집 자료에 없습니다"가 나갔다 (2026-12-15 운영 확인)
+    if region == NATION and metric.get("scope") == "nation" and len(series) == 1:
+        name = next(iter(series))
+        return series[name], name
     if region == NATION and spec_id not in NO_SUM and _unit(metric.get("unit", "")) in ADDITIVE and all(name in series for name in SIDO):
         length = len(metric["periods"])
         summed = [sum(series[name][i] for name in SIDO) if all(series[name][i] is not None for name in SIDO) else None for i in range(length)]
