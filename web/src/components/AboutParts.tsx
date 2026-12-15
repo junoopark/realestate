@@ -64,8 +64,8 @@ export function Architecture() {
     ['① 질문 분류', '권유 · 전망 질문은 AI 없이 규칙으로 답'],
     ['② 근거 찾기', '청크 검색(pgvector) + 서버가 지표 계산'],
     ['③ 문장 쓰기', 'Gemini가 찾은 근거만 보고 작성'],
-    ['④ 코드 검사', '숫자 · 부호 · 시점 · 근거 번호 대조'],
-    ['⑤ 통과만 전송', '틀리면 1회 재작성, 또 틀리면 대체'],
+    ['④ 코드 검사', '숫자 · 근거 번호 · 금지 표현 대조'],
+    ['⑤ 통과만 전송', '틀리면 1회 재작성, 또 틀리면 근거만'],
   ]
   return (
     <div className="arch table-scroll">
@@ -77,7 +77,7 @@ export function Architecture() {
         <text className="sub" x="287" y="220" textAnchor="middle">Vite · TypeScript</text><text className="sub" x="287" y="238" textAnchor="middle">Vercel (CDN · /api 전달·캐시)</text><text className="sub" x="287" y="256" textAnchor="middle">근거 번호 · 대체 문장 표시</text>
         <rect className="box main" x="410" y="100" width="350" height="300" rx="10" /><text x="585" y="126" textAnchor="middle" fontSize="14" fontWeight="700">서버 · FastAPI (Render)</text>
         <text className="sub" x="585" y="144" textAnchor="middle">숫자 계산 · 수집 · AI 처리 · Swagger (/api/docs)</text>
-        <text x="426" y="170" fontSize="12" fontWeight="700">AI가 답을 만드는 순서</text>
+        <text x="426" y="170" fontSize="12" fontWeight="700">AI가 답을 만드는 순서 · KHMI에게 묻기</text>
         {steps.map(([head, body], index) => (
           <g key={head}>
             <rect className="box" x="426" y={180 + index * 38} width="318" height="32" rx="6" />
@@ -89,7 +89,7 @@ export function Architecture() {
         <text className="sub" x="887" y="194" textAnchor="middle">② 임베딩 · ③ 문장 작성</text><text className="sub" x="887" y="210" textAnchor="middle">키는 서버에만</text>
         <rect className="box main" x="810" y="250" width="155" height="120" rx="10" /><text x="887" y="276" textAnchor="middle" fontSize="13" fontWeight="700">DB · PostgreSQL</text>
         <text className="sub" x="887" y="294" textAnchor="middle">Supabase · 행 수준 보안</text><text className="sub" x="887" y="312" textAnchor="middle">지표 · 정책 · 검토 자료</text>
-        <text className="sub" x="887" y="330" textAnchor="middle">pgvector 청크 (② 검색)</text><text className="sub" x="887" y="348" textAnchor="middle">통과한 AI 문장 (⑤ 보관)</text>
+        <text className="sub" x="887" y="330" textAnchor="middle">pgvector 청크 (② 검색)</text><text className="sub" x="887" y="348" textAnchor="middle">검사 통과한 브리핑 문장</text>
         <rect className="box" x="410" y="440" width="300" height="60" rx="10" /><text x="560" y="464" textAnchor="middle" fontSize="13" fontWeight="700">공공 통계 Open API · 기관 발표</text>
         <text className="sub" x="560" y="484" textAnchor="middle">R-ONE · ECOS · KOSIS · 부처 보도자료</text>
         <rect className="box" x="740" y="440" width="225" height="60" rx="10" /><text x="852" y="464" textAnchor="middle" fontSize="13" fontWeight="700">GitHub Actions</text>
