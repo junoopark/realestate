@@ -265,7 +265,10 @@ export function About() {
           <div className="card">
             <h3>다른 서비스와 다른 점</h3>
             <StackTable head={['방법', '좋은 점', '한계']} widths={['24%', '34%', undefined]} rows={COMPARE} />
-            <h4 className="about-h4">지키는 원칙 다섯 가지 · 신뢰성</h4>
+          </div>
+
+          <div className="card">
+            <h3>지키는 원칙 다섯 가지 · 신뢰성</h3>
             <Rows items={PRINCIPLES} />
           </div>
 
