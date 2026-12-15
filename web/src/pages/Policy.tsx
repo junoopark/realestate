@@ -41,7 +41,7 @@ function Stance({ ledger }: { ledger: Ledger }) {
         <p className="stance-now"><strong>{stance.now}</strong><span className="chip chip-tight">{stance.label}</span><span>{stance.summary}</span></p>
         <div className="gauge" role="img" aria-label={`50부터 150까지의 눈금에서 지금은 ${stance.now}입니다. 100보다 높으면 강화, 낮으면 완화입니다.`}><i style={{ left: `${position}%` }} /></div>
         <div className="gauge-scale" aria-hidden="true"><span>50 · 완화</span><span>100</span><span>강화 · 150</span></div>
-        {last && quiet != null && <p className="note">마지막으로 지수가 바뀐 대책은 {last.label ?? last.title.split(' · ')[0]}({dateDots(last.date)})이고, 그 뒤 {quiet}개월 동안 대출·세금 규칙은 그대로입니다 ({dateDots(ledger.as_of)} 기준).</p>}
+        {last && quiet != null && <p className="note">마지막으로 지수가 바뀐 대책은 {last.label ?? last.title.split(' · ')[0]}({dateDots(last.date)})이고, 그 뒤 {quiet}개월 동안 지수에 넣은 대책 중에는 대출·세금 규칙을 바꾼 것이 없습니다 ({dateDots(ledger.as_of)} 기준). 팀이 검토한 대책 {stance.events.length}건만 세므로, 새 발표는 검토를 거쳐 반영됩니다.</p>}
         <a href="#trend" className="more">2016년 이후 흐름 보기 ↓</a>
       </section>
       <section className="card" aria-labelledby="tools-title">
@@ -360,7 +360,7 @@ export function Policy() {
               </div>
             </section>
             <Trend ledger={data} pick={(id) => update({ id })} />
-            <p className="note">{data.source_note} 정책 발표는 {dateDots(data.as_of)}까지 반영했습니다. 그 뒤의 발표는 <Link to="/policy/news?tab=monitor">새 발표 모니터링</Link>에서 자동으로 수집합니다.</p>
+            <p className="note">{data.source_note} 정책 발표는 {dateDots(data.as_of)}까지 반영했습니다. 그 뒤의 발표는 <Link to="/policy/news?tab=monitor">자동 수집 원문 (미검토)</Link>에서 자동으로 수집합니다.</p>
           </>
         )}
       </div>

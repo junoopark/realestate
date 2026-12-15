@@ -38,14 +38,14 @@ const MENU: Item[] = [
     ],
   },
   {
-    key: 'policy', to: '/policy/news?tab=monitor', label: '부동산 정책', also: ['/policy', '/ask'],
+    key: 'policy', to: '/policy', label: '부동산 정책', also: ['/policy', '/ask'],
     groups: [
       {
         title: '정책 발표',
         children: [
-          { to: '/policy/news?tab=monitor', label: '새 발표 모니터링', hint: '6시간마다 수집' },
           { to: '/policy/news', label: '주요 정책 정리', hint: '공식 발표의 핵심 문장' },
           { to: '/policy/history', label: '정책 히스토리', hint: '최근 10년 전환점' },
+          { to: '/policy/news?tab=monitor', label: '자동 수집 원문 (미검토)', hint: '6시간마다 수집한 후보' },
         ],
       },
       {

@@ -51,6 +51,9 @@ def selection_reason(title):
     # unless the title explicitly announces a policy change.
     if re.search(r"동향|통계|잠정|점검|간담회|회의|행사|실적|피해자.*추가결정", text) and not CHANGES.search(text):
         return None
+    # Notices warning about fake posts quote '부동산 대책' but announce no policy (2026-12-15).
+    if re.search(r"보도에유의|유포되고있는", text):
+        return None
     return f"{topic.group()} 관련 발표이며 '{action.group()}' 내용을 포함합니다."
 
 

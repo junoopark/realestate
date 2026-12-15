@@ -3,7 +3,7 @@
 // 숫자는 잰 날짜가 있는 측정값이며 docs/시나리오와-요구사항.md 와 docs/ai-log.md 에 근거가 있다. 화면에는 사용자 유형을 적지 않는다.
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { Flow, Part, Points, StackTable } from '../components/AboutParts'
+import { Architecture, Flow, Part, Points, StackTable } from '../components/AboutParts'
 import { SubNav } from '../components/Layout'
 
 const REPO = 'https://github.com/junoopark/realestate'
@@ -39,7 +39,7 @@ const STATES: ReactNode[][] = [
   ['오류', '이유와 “다시 시도” 단추를 보여 줍니다. 실패한 칸만 바뀌고 나머지 화면은 그대로입니다.'],
   ['빈 결과', '“보여 드릴 자료가 없습니다”와 그 이유를 적습니다. 오류와 구분합니다.'],
   ['AI 문장을 쓸 수 없을 때', '계산한 숫자를 그대로 옮긴 문장으로 대신하고 “규칙으로 만든 문장”이라고 표시합니다. 표와 차트는 그대로입니다.'],
-  ['답할 근거가 없을 때', 'KHMI에게 묻기는 추측하지 않고 “찾지 못했습니다”와 질문을 고치는 예시를 보여 줍니다.'],
+  ['답할 근거가 없을 때', '‘KHMI에게 묻기’는 추측하지 않고 “찾지 못했습니다”와 질문을 고치는 예시를 보여 줍니다.'],
   ['응답이 너무 늦을 때', '20초(AI 문장을 기다리는 요청은 60~70초)에서 끊고 다시 시도하도록 안내합니다.'],
 ]
 
@@ -144,39 +144,10 @@ const LIMITS = [
   ['첫 응답이 늦을 수 있습니다', '무료 서버라 한동안 요청이 없으면 잠듭니다. 잠든 서버를 깨우는 첫 요청이 53초 걸린 적이 있습니다(2026년 12월 6일).'],
   ['예측은 좁고, 틀릴 수 있습니다', '아파트 월세 지수만 다룹니다. 연구 모형의 80% 범위에 실제 값이 든 비율은 3개월 81%, 6개월 73%로 6개월은 이름보다 낮고, 3개월 급등 경보는 134번 가운데 97번이 맞았습니다(2026년 12월 7일 결과). 정책기조 변수는 아직 넣지 않았습니다. 이 성적을 예측 화면에 그대로 적습니다.'],
   ['검사가 못 보는 것이 있습니다', '숫자와 시점은 대조하지만, 숫자가 없는 문장의 내용까지는 확인하지 못합니다. 그래서 근거 번호를 눌러 근거와 원문을 볼 수 있게 했습니다.'],
-  ['KHMI에게 묻기가 아는 범위가 좁습니다', '팀이 정리한 자료만 검색합니다. 자료에 없는 것(예: 지표 용어 ‘전세가율’)은 찾지 못했다고 답하고, 앞 질문을 이어서 묻는 대화는 아직 안 됩니다.'],
+  ['‘KHMI에게 묻기’가 답하는 범위는 좁습니다', '정책 자료(팀이 정리한 것과 자동으로 발췌한 공식 발표)와 지역 지표 값만 근거로 씁니다. 그 밖의 것(예: 세율, 청약 가점)은 찾지 못했다고 답합니다. 앞 질문을 이어 묻는 것은 ‘그럼 부산은?’처럼 지역만 바꾼 짧은 질문에서만 됩니다.'],
   ['사람 손이 필요한 자료가 있습니다', '주요 대책의 요약과 규제지역 이력은 새 대책이 나오면 사람이 추가해야 합니다. 그 사이의 발표는 자동 요약으로 먼저 나옵니다.'],
   ['사용자 시험을 하지 못했습니다', '이용 흐름은 팀이 정하고 스크립트로 확인했습니다. 실제 사용자를 모셔 놓고 한 사용성 시험은 하지 않았습니다.'],
 ]
-
-function Architecture() {
-  return (
-    <div className="arch table-scroll">
-      <svg viewBox="0 0 980 430" role="img" style={{ minWidth: 720 }}
-           aria-label="서비스 구성도. 브라우저가 Vercel의 React 화면을 열고, 화면은 같은 주소의 /api 로 Render의 FastAPI 서버를 부른다. 서버는 Supabase의 PostgreSQL(pgvector 포함)을 읽고 쓰며, Google Gemini로 문장과 임베딩을 만들고, 공공 통계 Open API와 기관 보도자료를 수집한다. GitHub Actions가 매일, 그리고 6시간마다 수집을 시작한다.">
-        <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--ink-3)" /></marker></defs>
-        <rect className="box" x="20" y="150" width="150" height="76" rx="10" /><text x="95" y="182" textAnchor="middle" fontSize="14" fontWeight="700">사용자 브라우저</text><text className="sub" x="95" y="202" textAnchor="middle">PC · 휴대전화</text>
-        <rect className="box main" x="230" y="130" width="200" height="116" rx="10" /><text x="330" y="160" textAnchor="middle" fontSize="14" fontWeight="700">화면 · React</text>
-        <text className="sub" x="330" y="180" textAnchor="middle">Vite · TypeScript</text><text className="sub" x="330" y="198" textAnchor="middle">Vercel (CDN · /api 전달·캐시)</text><text className="sub" x="330" y="216" textAnchor="middle">입력 · 로딩 · 오류 · 응답 · 출처</text>
-        <rect className="box main" x="500" y="110" width="210" height="156" rx="10" /><text x="605" y="140" textAnchor="middle" fontSize="14" fontWeight="700">서버 · FastAPI</text>
-        <text className="sub" x="605" y="160" textAnchor="middle">Render · Swagger (/api/docs)</text><text className="sub" x="605" y="182" textAnchor="middle">① 숫자 계산 (지표 · 특이점 · 예측)</text>
-        <text className="sub" x="605" y="200" textAnchor="middle">② 근거 검색 (RAG)</text><text className="sub" x="605" y="218" textAnchor="middle">③ AI 문장 검증 · 보관</text><text className="sub" x="605" y="236" textAnchor="middle">④ 수집 (지표 · 정책 발표)</text>
-        <rect className="box main" x="780" y="130" width="180" height="116" rx="10" /><text x="870" y="160" textAnchor="middle" fontSize="14" fontWeight="700">DB · PostgreSQL</text>
-        <text className="sub" x="870" y="180" textAnchor="middle">Supabase · 행 수준 보안</text><text className="sub" x="870" y="198" textAnchor="middle">지표 · 정책 · 검토 자료</text><text className="sub" x="870" y="216" textAnchor="middle">pgvector (챗봇 검색) · AI 문장</text>
-        <rect className="box" x="500" y="20" width="210" height="52" rx="10" /><text x="605" y="42" textAnchor="middle" fontSize="13" fontWeight="700">Google Gemini</text><text className="sub" x="605" y="60" textAnchor="middle">문장 작성 · 임베딩 (키는 서버에만)</text>
-        <rect className="box" x="430" y="330" width="250" height="76" rx="10" /><text x="555" y="356" textAnchor="middle" fontSize="13" fontWeight="700">공공 통계 Open API · 기관 발표</text>
-        <text className="sub" x="555" y="376" textAnchor="middle">R-ONE · ECOS · KOSIS · 국토부 실거래</text><text className="sub" x="555" y="394" textAnchor="middle">국토교통부 · 금융위원회 · 행정안전부</text>
-        <rect className="box" x="740" y="330" width="220" height="76" rx="10" /><text x="850" y="356" textAnchor="middle" fontSize="13" fontWeight="700">GitHub Actions</text>
-        <text className="sub" x="850" y="376" textAnchor="middle">지표: 매일 09:40</text><text className="sub" x="850" y="394" textAnchor="middle">정책 발표: 6시간마다</text>
-        <path className="wire" d="M170 188H228" markerEnd="url(#arrow)" /><path className="wire" d="M430 188H498" markerEnd="url(#arrow)" /><text className="wire-label" x="464" y="180" textAnchor="middle">/api</text>
-        <path className="wire" d="M710 188H778" markerEnd="url(#arrow)" markerStart="url(#arrow)" />
-        <path className="wire" d="M605 110V74" markerEnd="url(#arrow)" markerStart="url(#arrow)" />
-        <path className="wire" d="M575 266V328" markerEnd="url(#arrow)" /><text className="wire-label" x="568" y="302" textAnchor="end">수집</text>
-        <path className="wire" d="M850 330V300H660V268" markerEnd="url(#arrow)" /><text className="wire-label" x="756" y="294" textAnchor="middle">수집 시작 (관리자 토큰)</text>
-      </svg>
-    </div>
-  )
-}
 
 export function Notes() {
   return (
@@ -297,7 +268,7 @@ export function Notes() {
             <h3>쓰는 모델과 프롬프트</h3>
             <dl className="kv about-gap">
               <dt>문장 작성</dt><dd>Google Gemini <code>gemini-3.5-flash-lite</code>. 답이 들쭉날쭉하지 않게 낮은 온도(0.2)로 부르고, 답은 정해진 형식(문장 목록과 문장마다의 근거 번호)으로만 받습니다.</dd>
-              <dt>임베딩</dt><dd><code>gemini-embedding-2</code> (768차원). KHMI에게 묻기가 질문과 뜻이 가까운 자료를 찾는 데 씁니다. 가장 가까운 자료도 기준(유사도 0.66)에 못 미치면 근거가 없다고 봅니다.</dd>
+              <dt>임베딩</dt><dd><code>gemini-embedding-2</code> (768차원). ‘KHMI에게 묻기’가 질문과 뜻이 가까운 자료를 찾는 데 씁니다. 가장 가까운 자료도 기준(유사도 0.66)에 못 미치면 근거가 없다고 봅니다.</dd>
               <dt>프롬프트</dt><dd>세 부분입니다. ① 역할과 규칙 ② 코드가 계산해 번호를 붙인 사실 목록 ③ 답의 형식. AI에게는 원자료가 아니라 사실 목록만 보냅니다.</dd>
             </dl>
             <div className="prompt" aria-label="프롬프트의 예">

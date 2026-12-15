@@ -15,6 +15,7 @@ from app.services.content_store import read_seed
 DIM = 768
 REAL_INDICATOR_SOURCE = ask._indicator_source   # 아래 isolated() 가 가짜로 바꾸기 전의 실제 함수
 REAL_FORECAST_SOURCE = ask._forecast_source
+REAL_POLICY_SOURCE = ask._policy_source
 
 
 def fake_embed(texts, kind, titles=None):
@@ -53,6 +54,7 @@ def isolated(monkeypatch):
     monkeypatch.setattr(ask.indicator_qa, "lookup", lambda question, region, *args, **kwargs: [])
     monkeypatch.setattr(research_forecast, "active_result", lambda: pytest.fail("database must not be used"))
     monkeypatch.setattr(ask, "_forecast_source", lambda region: None)
+    monkeypatch.setattr(ask, "_policy_source", lambda region: None)
     monkeypatch.setattr(ask, "MIN_SCORE", 0.3)   # 가짜 임베딩의 유사도 범위에 맞춘 문턱
     ask._answers.clear()
     ask.per_client.calls.clear()
@@ -462,3 +464,114 @@ def test_endpoint_passes_the_previous_question(local_database, monkeypatch):
     monkeypatch.setattr(ask, "answer", lambda question, client, previous=None: got.update(q=question, p=previous) or ask._result("no_evidence", question))
     response = TestClient(app).post("/ai/ask", json={"question": "그럼 부산은?", "previous": "서울 미분양은?"})
     assert response.status_code == 200 and got == {"q": "그럼 부산은?", "p": "서울 미분양은?"}
+
+
+# ── 2026-12-15: 질문 분류 오류 3건 · 지표와 정책 엮기 · '찾지 못함' 안내 ─────────────
+
+def measured_source(title, text):
+    return {"kind": "indicator", "title": title, "agency": "한국은행 ECOS", "published_at": None, "source_url": None,
+            "source_name": "한국은행 ECOS", "score": None, "link": "/dashboard", "text": text}
+
+
+def test_indicator_names_are_answered_as_indicators_even_with_the_forecast_word(indexed, monkeypatch):
+    """'주택가격전망 CSI'·'기준금리 전망'은 지표 값으로 답한다. 예측은 아파트 월세만 다루므로 예측 경로로 보내지 않는다."""
+    assert ask.names_indicator("주택가격전망 CSI 지금 몇이야?") and ask.names_indicator("금리 전망은 어때?")
+    assert not ask.names_indicator("집값 전망 알려줘") and not ask.names_indicator("서울 월세 앞으로 오를까?")
+    monkeypatch.setattr(ask, "MIN_SCORE", 0.99)                                  # 색인 청크는 모두 문턱 아래
+    csi = measured_source("주택가격전망 CSI (한국은행 ECOS)", "주택가격전망 CSI: 2026년 11월 기준 121")
+    monkeypatch.setattr(ask.indicator_qa, "lookup", lambda question, region, *args, **kwargs: [dict(csi)])
+    fake_llm(monkeypatch, {"kind": "answer", "sentences": [{"text": "주택가격전망 CSI는 2026년 11월 기준 121입니다.", "sources": [1]}]})
+    result = ask.answer("주택가격전망 CSI 지금 몇이야?")
+    assert result["kind"] == "answer" and result["sources"][0]["title"].startswith("주택가격전망 CSI")
+    # 지표 이름이 없는 전망 질문은 지금처럼 모델을 부르지 않고 예측 경로로 간다
+    assert ask.answer("집값 전망 알려줘")["kind"] == "forecast"
+
+
+def test_follow_up_keeps_the_market_word_of_the_previous_question(indexed, monkeypatch):
+    """'서울 아파트 월세 최근 3개월 어때?' 다음의 '그럼 경기는?'도 경기의 지역 지표를 근거로 붙인다."""
+    monkeypatch.setattr(ask, "MIN_SCORE", 0.99)
+    asked = []
+    monkeypatch.setattr(ask, "_indicator_source", lambda region: asked.append(region) or {**INDICATOR, "title": f"{region} 주요 지표"})
+    fake_llm(monkeypatch, {"kind": "answer", "sentences": [{"text": "경기의 월세통합가격지수는 2026년 10월 기준 103.9입니다.", "sources": [1]}]})
+    result = ask.answer("그럼 경기는?", previous="서울 아파트 월세 최근 3개월 어때?")
+    assert asked == ["경기"] and result["kind"] == "answer" and result["followed"]
+
+
+def test_region_indicator_questions_also_bring_that_region_policy(indexed, monkeypatch):
+    """'서울 인허가'처럼 지역 지표 묶음 밖의 지표를 물으면 그 지역의 규제지역·대책 사실을 함께 붙여, 숫자와 정책을 한 답에서 엮는다."""
+    monkeypatch.setattr(ask, "MIN_SCORE", 0.99)
+    permits = measured_source("주택 인허가 실적 (국토교통부)", "서울 주택 인허가 실적: 2026년 10월 기준 5,760호")
+    monkeypatch.setattr(ask.indicator_qa, "lookup", lambda question, region, *args, **kwargs: [dict(permits)])
+    policy = {"kind": "ledger", "title": "서울 규제지역과 최근 대책", "agency": "KHMI 정책 원장", "published_at": None, "source_url": None,
+              "source_name": "KHMI 정책 원장", "score": None, "link": "/policy", "text": "서울은 2026년 7월 5일 기준 시군구 전체가 규제지역입니다."}
+    monkeypatch.setattr(ask, "_policy_source", lambda region: dict(policy) if region == "서울" else None)
+    calls = fake_llm(monkeypatch, {"kind": "answer", "sentences": [
+        {"text": "서울 주택 인허가 실적은 2026년 10월 기준 5,760호입니다.", "sources": [1]},
+        {"text": "서울은 2026년 7월 5일 기준 시군구 전체가 규제지역입니다.", "sources": [2]}]})
+    result = ask.answer("서울 인허가 최근 1년 변화는?")
+    assert result["kind"] == "answer" and [source["kind"] for source in result["sources"]] == ["indicator", "ledger"]
+    assert all(source["cited"] for source in result["sources"]) and "숫자로 먼저 답하고" in calls[0][0]["content"]
+    # 시장 낱말이 있어 지역 지표 묶음(정책 사실 포함)이 붙는 질문에는 정책 근거를 한 번 더 붙이지 않는다
+    monkeypatch.setattr(ask, "_indicator_source", lambda region: dict(INDICATOR))
+    fake_llm(monkeypatch, {"kind": "answer", "sentences": [{"text": "서울의 월세통합가격지수는 2026년 10월 기준 103.9입니다.", "sources": [1]}]})
+    assert "ledger" not in [source["kind"] for source in ask.answer("서울 월세 인허가는?")["sources"]]
+
+
+def test_policy_source_uses_the_region_brief_policy_facts(monkeypatch):
+    monkeypatch.setattr(region_brief, "load_policy", lambda region: {"as_of": "2026-11-21"})
+    monkeypatch.setattr(region_brief, "policy_facts", lambda region, context: ([{"id": "P1", "text": "서울은 2026년 7월 5일 기준 시군구 전체가 규제지역입니다."}], []))
+    source = REAL_POLICY_SOURCE("서울")
+    assert source["kind"] == "ledger" and source["title"] == "서울 규제지역과 최근 대책 (정책 원장 2026-11-21 기준)" and "규제지역" in source["text"]
+    monkeypatch.setattr(region_brief, "policy_facts", lambda region, context: ([], []))
+    assert REAL_POLICY_SOURCE("서울") is None
+    def down(region):
+        raise RuntimeError("DB")
+    monkeypatch.setattr(region_brief, "load_policy", down)
+    assert REAL_POLICY_SOURCE("서울") is None                                     # 정책 사실을 못 만들면 그 근거만 빠진다
+
+
+def test_no_evidence_shows_no_material_and_points_rules_elsewhere(indexed, monkeypatch):
+    monkeypatch.setattr(ask, "MIN_SCORE", 0.99)
+    top = ask.answer(QUESTION)["retrieval"]["top_score"]
+    ask._answers.clear()
+    monkeypatch.setattr(ask, "MIN_SCORE", top + 0.02)                           # 가장 가까운 청크가 문턱 바로 아래
+    result = ask.answer(QUESTION)
+    assert result["kind"] == "no_evidence" and result["attempts"] == 0 and result["sentences"] == []
+    assert result["sources"] == []                                              # 문턱 아래 자료는 답으로 오해할 수 있어 보여 주지 않는다
+    assert "홈택스" in ask._no_evidence_note("1주택자 양도소득세 비과세 요건 알려줘") and "청약홈" in ask._no_evidence_note("청약 가점은 어떻게 계산해?")
+    assert ask._no_evidence_note("전세사기 예방 방법") == ask.NOTE_NO_EVIDENCE
+
+
+# ── 2026-12-15 저녁: 합치기 전 위험 줄이기 (이어 묻기 범위 · 전망 예외 · 해외 금리) ─────────────
+
+@pytest.mark.parametrize("question, expected", [
+    ("그럼 경기는?", True), ("경기도는 어때?", True), ("부산도?", True), ("그러면 강남구는 어떤가요?", True),
+    ("부산 청약 가점은?", False), ("그럼 부산 인허가는?", False), ("청약 가점은?", False), ("", False),
+])
+def test_follows_place_only(question, expected):
+    assert ask.follows_place_only(question) is expected
+
+
+def test_follow_up_with_a_new_topic_does_not_carry_the_market_word(indexed, monkeypatch):
+    """'서울 월세 어때?' 다음의 '부산 청약 가점은?'에는 부산 월세 지표를 붙이지 않는다: 문턱을 건너뛰어 엉뚱한 숫자로 답하지 않게."""
+    monkeypatch.setattr(ask, "MIN_SCORE", 0.99)
+    asked = []
+    monkeypatch.setattr(ask, "_indicator_source", lambda region: asked.append(region) or dict(INDICATOR))
+    calls = fake_llm(monkeypatch)
+    result = ask.answer("부산 청약 가점은?", previous="서울 아파트 월세 최근 3개월 어때?")
+    assert asked == [] and result["kind"] == "no_evidence" and result["attempts"] == 0 and calls == []
+
+
+@pytest.mark.parametrize("question, skips", [
+    ("주택가격전망 CSI 지금 몇이야?", True), ("금리 전망은 어때?", True), ("서울 전세가율 전망은?", True), ("기준금리 오를까?", True),
+    ("서울 인구 느는데 월세 앞으로 오를까?", False),   # 월세를 물으므로 예측값으로 답한다
+    ("서울 월세 앞으로 오를까?", False), ("집값 전망 알려줘", False),
+    ("미국 금리 전망은?", False),                      # 해외 금리는 국내 지표로 답하지 않는다
+])
+def test_forecast_exception_only_without_price_words(question, skips):
+    assert ask.skips_forecast(question) is skips
+
+
+def test_price_question_with_an_indicator_word_still_gets_the_forecast_route(indexed, monkeypatch):
+    calls = fake_llm(monkeypatch)
+    assert ask.answer("서울 인구 느는데 월세 앞으로 오를까?")["kind"] == "forecast" and calls == []

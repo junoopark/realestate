@@ -185,7 +185,8 @@ export function Ask() {
         {turns.length === 0 && (
           <section className="card" aria-labelledby="suggested-title">
             <h2 id="suggested-title">이런 것을 물어볼 수 있습니다</h2>
-            <p className="card-sub">2016년 이후 주요 주택정책, 최근 발표한 정책, 거래 절차와 용어, 지역 지표</p>
+            <p className="card-sub">답할 수 있는 것: 2016년 이후 주요 주택정책, 최근 발표한 정책, 거래 절차와 용어, 지역 지표</p>
+            <p className="card-sub">답하지 않는 것: 세율·청약 가점·법인 규정 같은 세부 규칙, 사고팔지에 대한 판단, 가격 단정</p>
             <div className="suggested">
               {SUGGESTED.map((question) => <button key={question} type="button" className="button" onClick={() => send(question)}>{question}</button>)}
             </div>
