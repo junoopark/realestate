@@ -400,14 +400,15 @@ input.ask-input:focus-visible { outline: none; }   /* 포커스 테두리는 폼
 .about-head h2 { font-family: var(--serif); font-size: 22px; line-height: 1.5; letter-spacing: -0.01em; color: var(--title); }
 .about-lead { margin-top: 4px; max-width: 840px; font-size: 15px; line-height: 1.7; color: var(--ink-2); }
 .about .card > h3, .about .fold-card > summary { font-family: var(--serif); font-size: 17px; font-weight: 700; line-height: 1.45; letter-spacing: -0.01em; color: var(--title); }
-.about-h4 { margin-top: 22px; font-size: 14px; font-weight: 700; color: var(--title); }
+/* 글씨 위계: 구역 제목 22 · 카드 제목 17 · 소제목 15 는 모두 --serif, 항목 제목 14 · 본문 13.5 는 --sans */
+.about-h4 { margin-top: 22px; font-family: var(--serif); font-size: 15px; font-weight: 700; letter-spacing: -0.01em; color: var(--title); }
 .about-gap { margin-top: 12px; }
 .about code { padding: 1px 5px; border-radius: 4px; background: var(--soft); font-size: 0.92em; }
 .about .fold { margin-top: 16px; }
 .about .fold > .kv { margin-top: 12px; }
 .about-points { margin-top: 12px; gap: 12px; }
 .point { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 12px 14px; border-radius: 10px; background: var(--soft); font-size: 13.5px; color: var(--ink-2); }
-.point strong { font-size: 14.5px; color: var(--title); }
+.point strong { font-size: 14px; color: var(--title); }
 /* 칸 수를 고정한 요점: 넓은 화면 2·3칸 → 중간 2칸 → 좁은 화면 1칸. 여섯 개면 3 × 2, 네 개면 2 × 2 로 가지런하다 */
 .about-points.fixed { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .about-points.fixed[data-cols='2'] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -416,13 +417,15 @@ input.ask-input:focus-visible { outline: none; }   /* 포커스 테두리는 폼
 .num-rows > li { counter-increment: row; display: grid; grid-template-columns: 26px minmax(170px, 0.42fr) minmax(0, 1fr); gap: 4px 14px; align-items: baseline; padding: 11px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; line-height: 1.6; color: var(--ink-2); }
 .num-rows > li:last-child { padding-bottom: 0; border-bottom: 0; }
 .num-rows > li::before { content: counter(row); width: 24px; height: 24px; border-radius: 50%; background: var(--selected); color: var(--title); font-size: 12px; font-weight: 700; display: grid; place-items: center; align-self: start; }
-.num-rows strong { font-size: 14.5px; color: var(--title); }
+.num-rows strong { font-size: 14px; color: var(--title); }
+/* 표 안의 번호 동그라미: 원칙(.num-rows)의 번호와 같은 모양 */
+.row-no { display: inline-grid; place-items: center; width: 22px; height: 22px; margin-right: 8px; border-radius: 50%; background: var(--selected); color: var(--title); font-size: 12px; font-weight: 700; vertical-align: 1px; }
 .about-more { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
 .flow { list-style: none; margin: 14px 0 0; padding: 0; counter-reset: flow; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .flow[data-cols='4'] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .flow > li { counter-increment: flow; display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; font-size: 13.5px; color: var(--ink-2); }
 .flow > li::before { content: counter(flow); width: 24px; height: 24px; margin-bottom: 4px; border-radius: 50%; background: var(--selected); color: var(--title); font-size: 12px; font-weight: 700; display: grid; place-items: center; }
-.flow strong { font-size: 14.5px; color: var(--title); }
+.flow strong { font-size: 14px; color: var(--title); }
 .swot { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
 .swot-cell { min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; }
 .swot-label { display: flex; align-items: center; gap: 8px; font-size: 14.5px; font-weight: 700; color: var(--title); }
@@ -446,7 +449,7 @@ input.ask-input:focus-visible { outline: none; }   /* 포커스 테두리는 폼
 .prompt ol { margin: 2px 0 0; padding-left: 20px; }
 .prompt .chip { vertical-align: 1px; }
 .table.stack-sm { font-size: 13.5px; }
-.table.stack-sm tbody th { font-size: 13.5px; font-weight: 700; color: var(--title); vertical-align: top; }
+.table.stack-sm tbody th { font-size: 14px; font-weight: 700; color: var(--title); vertical-align: top; }
 .table.stack-sm th small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
 .table.stack-sm td { color: var(--ink-2); }
 @media (max-width: 900px) {
