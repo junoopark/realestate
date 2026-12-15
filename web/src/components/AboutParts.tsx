@@ -61,7 +61,7 @@ export function Rows({ items }: { items: string[][] }) {
 /** 서비스 구성도: 사이트 소개(전체 구조)와 개발 기록이 함께 쓴다. */
 export function Architecture() {
   const steps: [string, string][] = [
-    ['① 질문 분류', '권유 · 전망 질문은 AI 없이 규칙으로 답'],
+    ['① 질문 분류', '권유 · 가격 전망 질문은 AI 없이 규칙으로 답'],
     ['② 근거 찾기', '청크 검색(pgvector) + 서버가 지표 계산'],
     ['③ 문장 쓰기', 'Gemini가 찾은 근거만 보고 작성'],
     ['④ 코드 검사', '숫자 · 근거 번호 · 금지 표현 대조'],
